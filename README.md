@@ -1,0 +1,69 @@
+# Vermeer – Web-Umsetzung
+
+Ziel ist es, **Vermeer** (Ariolasoft 1988, Amiga, deutsche Version) als Web-Applikation
+wiederzubeleben. Das Spiel ist eine Wirtschaftssimulation ab 1918: Man kauft
+Plantagen in aller Welt, handelt mit Kaffee, Tabak, Tee und Kakao, spekuliert
+an der Börse und ersteigert am Ende Gemälde – darunter die Vermeers, die es zu
+sammeln gilt. Dabei muss man sich vor Fälschungen des Gauners „Vico Vermeer“ in
+Acht nehmen.
+
+Der Quellcode des Originals ist verloren. Das Programm liegt nur als
+compiliertes AmigaBASIC vor (68000-Maschinencode). Die Spiellogik wird deshalb
+aus dem Maschinencode zurückgewonnen.
+
+## Stand
+
+**Phase 0: Analyse** (läuft)
+
+- [x] Disk-Images verglichen: Der Spielcode ist in allen bekannten Fassungen
+      identisch, es wurde kein Kopierschutz im Programm entfernt
+- [x] Programmdatei zerlegt: Lader, Spielcode (140 KB) und BASIC-Laufzeitbibliothek (43 KB)
+- [x] Farbpaletten gefunden (in `DATEN.VAM`), alle 105 Grafiken in Originalfarben exportiert
+- [x] Stammdaten (`DATEN.VAM`) und Ereignisse (`v.his/A–N`) lesbar
+- [x] Spielstand-Format grob kartiert, 16 echte Spielstände von 1989–1995 gesichert
+- [ ] Sprungtabelle der Laufzeitbibliothek vollständig benennen (7 sicher, 9 vermutet, von 72 benutzten Einträgen)
+- [ ] Decompiler: compilierten Code zurück in lesbares BASIC-artiges Pseudocode übersetzen
+- [ ] Spielregeln dokumentieren
+
+Danach: **Phase 1** Web-App (TypeScript, Canvas, eine einzelne HTML-Datei),
+**Phase 2** Abgleich mit dem Original anhand der alten Spielstände.
+
+Details zu allen Befunden: [docs/analyse.md](docs/analyse.md)
+
+![Alle Grafiken des Spiels](docs/img/grafiken.png)
+
+## Aufbau des Repositories
+
+| Ordner | Inhalt |
+|---|---|
+| `original/adf/` | Disk-Images des Originals (Fassungen mit SCA-Bootblock und von Quartex) |
+| `original/savegames/` | Echte Spielstände von Spielern aus 1989–1995 (Testmaterial) |
+| `tools/` | Python-Werkzeuge zum Auspacken und Analysieren |
+| `docs/` | Analyse und Dokumentation |
+| `web/` | die Web-App (folgt) |
+| `build/` | lokal erzeugte Dateien, nicht im Repository |
+
+## Werkzeuge benutzen
+
+```sh
+pip install amitools capstone pillow
+python3 tools/extract.py
+```
+
+Das erzeugt in `build/extracted/`:
+
+- `disk/` – alle Dateien der Disk
+- `png/` – alle Grafiken mit der richtigen Palette
+- `daten.json`, `ereignisse.json` – Stammdaten und Ereignisse
+- `program.bin`, `runtime.bin` – Spielcode und Laufzeitbibliothek
+- `program.lst` – kommentiertes Disassembly des Spielcodes (Laufzeitaufrufe
+  benannt, Texte im Klartext, interne Aufrufziele aufgelöst)
+
+## Rechte
+
+Die Originaldateien werden mit Zustimmung eines Mitglieds des ursprünglichen
+Entwicklerteams, das Rechte am Spiel hält, hier veröffentlicht.
+
+**Achtung:** Eine im Umlauf befindliche Fassung („[v Butonic v3.00]“) ist mit dem
+Amiga-Virus Butonic infiziert. Sie ist hier bewusst nicht enthalten, nur die
+Spielstände daraus.

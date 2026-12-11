@@ -1,0 +1,13 @@
+# Lokale Arbeitsdaten (werden von tools/extract.py aus den ADFs erzeugt)
+build/
+# Virusverseuchte Disk niemals einchecken
+*INFECTED*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node / Web-Build
+node_modules/
+web/dist/

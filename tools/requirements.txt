@@ -1,0 +1,3 @@
+amitools
+capstone
+pillow
