@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vermeer – Ariolasoft 1988</title>
+<meta name="claude:search" content="Das Amiga-Wirtschaftsspiel Vermeer von 1988 läuft hier im Browser: Man reist ab 1918 um die Welt, kauft Plantagen, handelt Waren und ersteigert Gemälde. Bedienung mit Maus und Tastatur im Original-Pixellook, Spielstände bleiben im Browser. Retro-Spiel, Emulation, Strategiespiel.">
+<style>
+  :root {
+    --bg: #15120e; --panel: #201b15; --line: #3a3127; --text: #e9e0d2; --muted: #a89a86;
+    --accent: #d9a441; --accent-ink: #1b1408;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font: 600 26px/1.1 Georgia, "Times New Roman", serif; letter-spacing: .14em; margin: 0; }
+  header .sub { color: var(--muted); }
+  .frame {
+    background: #000; border: 1px solid var(--line); border-radius: 6px; padding: 10px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.45);
+  }
+  canvas {
+    display: block; width: 100%; height: auto; aspect-ratio: 640 / 408;
+    image-rendering: pixelated; image-rendering: crisp-edges; cursor: crosshair; outline: none;
+  }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0 4px; }
+  #status { color: var(--accent); min-height: 1.5em; flex: 1 1 260px; }
+  button, .filebtn {
+    font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 5px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover, .filebtn:hover { border-color: var(--accent); }
+  .filebtn input { display: none; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+  h2 { font-size: 15px; margin: 0 0 8px; color: var(--accent); font-weight: 600; letter-spacing: .02em; }
+  ul { margin: 0; padding-left: 18px; }
+  li { margin: 3px 0; }
+  .muted { color: var(--muted); }
+  .savehead { color: var(--muted); font-size: 13px; margin: 10px 0 4px; }
+  .save { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+  .save code { flex: 1; font: 13px ui-monospace, Menlo, Consolas, monospace; }
+  .save button { padding: 2px 8px; font-size: 13px; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>VERMEER</h1>
+    <span class="sub">Ariolasoft 1988 · von Ralf Glau · Amiga-Original im Browser</span>
+  </header>
+
+  <div class="frame"><canvas id="screen" tabindex="0" aria-label="Spielbildschirm"></canvas></div>
+
+  <div class="bar">
+    <span id="status" role="status"></span>
+    <button id="turbo">Schneller</button>
+    <button id="restart">Neu starten</button>
+    <label class="filebtn">Spielstand importieren<input type="file" id="import"></label>
+  </div>
+
+  <div class="cols">
+    <section>
+      <h2>Bedienung</h2>
+      <ul>
+        <li>Alles läuft mit der <b>Maus</b>, wie am Amiga: auf Felder, Symbole und JA/NEIN klicken.</li>
+        <li>Namen und Beträge über die <b>Tastatur</b> eingeben, mit <kbd>Enter</kbd> bestätigen.</li>
+        <li>Spielstände („Abspeichern“ in der Übersicht) bleiben in diesem Browser erhalten und lassen sich herunterladen.</li>
+        <li><b>Schneller</b> lässt die Zeit im Spiel vierfach laufen.</li>
+      </ul>
+      <p class="muted">Hier läuft der unveränderte Programmcode von 1988 auf einem nachgebauten 68000-Prozessor. Sprachausgabe und Töne fehlen noch.</p>
+    </section>
+    <section>
+      <h2>Spielstände</h2>
+      <div id="saves"></div>
+    </section>
+  </div>
+</main>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
