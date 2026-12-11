@@ -87,22 +87,23 @@ CALL LOADRGB4(vp, VARPTR(farbe%(0)), 16)
 ' Titelbild laden, "Erweiterte Grafik an?", "Altes Spiel weiter?"
 ```
 
-### Bekannte Laufzeitfunktionen
+### Laufzeitfunktionen
 
-Siehe `tools/vermeer/runtime_map.py`. Sicher identifiziert sind bisher
-`STRING_LITERAL` (#5), `INPUT#` (#16), `DIM` (#107), `WINDOW()` (#140),
-`WINDOW` (#144), `PALETTE` (#154, ungenutzt) und `SCREEN` (#158). Die übrigen
-Einträge sind vermutet oder noch unbekannt. Die häufigsten Aufrufe:
+Alle 72 vom Spiel benutzten Einträge sind in `tools/vermeer/runtime_map.py`
+benannt, mit Aufrufkonvention und Sicherheitsgrad. Wichtige Erkenntnisse:
 
-| Index | Aufrufe | Bedeutung |
-|---|---|---|
-| 106 | 1008 | Feldelement adressieren (vermutet) |
-| 5 | 844 | Textkonstante |
-| 91 | 267 | ? |
-| 89 | 229 | ? |
-| 6 | 193 | ? |
-| 33 | 184 | ? |
-| 130 | 172 | LIBRARY-Aufruf über Namen (vermutet) |
+- **Gleitkomma ist IEEE**, nicht Motorola FFP: einfache Genauigkeit in D0
+  (z. B. `$3F333333` = 0,7), doppelte in D0:D1 bzw. D2:D3. Für die Web-Version
+  heißt das: `Math.fround` für einfache Genauigkeit genügt, es braucht keine
+  FFP-Nachbildung.
+- Strings laufen über einen eigenen Stack (A5) mit 6-Byte-Deskriptoren
+  (Länge + Zeiger).
+- Bibliotheken werden über `.bmap`-Dateien und Funktionsnamen aufgerufen
+  (`CALL_LIBRARY`).
+- Die Bildschirmausgabe des Spiels läuft fast nur über eigene SUBs der
+  Entwickler (MOVE + TEXT), nicht über PRINT.
+
+Der Decompiler nutzt diese Tabelle, siehe [decompiler.md](decompiler.md).
 
 ## 4. Farbpaletten
 
@@ -173,11 +174,9 @@ Der Rest wird benannt, sobald die `WRITE#`-Reihenfolge im Code gefunden ist.
 
 ## Nächste Schritte
 
-1. Laufzeitbibliothek: alle 72 benutzten Einträge benennen (Bibliotheksaufrufe
-   in der Laufzeit, Argumentmuster im Spielcode, Vergleich mit dem
-   AmigaBASIC-Befehlssatz)
-2. Die eingebundenen Routinen am Programmende (z. B. 22166) identifizieren
-3. Decompiler: Muster → BASIC-artiger Pseudocode, mit Variablen-Tabelle
+1. ~~Laufzeitbibliothek benennen~~ (erledigt)
+2. ~~Decompiler~~ (erste Fassung erledigt, siehe decompiler.md)
+3. Variablen sprechend benennen, IF/ELSE-Blöcke bilden
 4. Speicher- und Laderoutine finden → Spielstand vollständig benennen
 5. Spielregeln (Preise, Ernten, Streiks, Auktionen, Fälschungen, Spielende)
    herausschreiben
