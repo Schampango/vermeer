@@ -24,7 +24,9 @@ aus dem Maschinencode zurückgewonnen.
 - [x] Alle 72 benutzten Funktionen der Laufzeitbibliothek benannt (Großteil sicher, Rest vermutet)
 - [x] Decompiler: Maschinencode → BASIC-Pseudocode, siehe [docs/decompiler.md](docs/decompiler.md)
       und das Ergebnis [docs/decompiled/vermeer.bas](docs/decompiled/vermeer.bas)
-- [ ] Variablen sprechend benennen, IF/ELSE-Blöcke bilden
+- [x] Spielstand-Format vollständig aus der Speicherroutine gelesen, siehe [docs/spielstand.md](docs/spielstand.md)
+- [x] Wichtigste Variablen und Unterprogramme sprechend benannt (`tools/vermeer/names.py`)
+- [ ] Restliche Variablen benennen, IF/ELSE-Blöcke bilden
 - [ ] Spielregeln dokumentieren
 
 Danach: **Phase 1** Web-App (TypeScript, Canvas, eine einzelne HTML-Datei),

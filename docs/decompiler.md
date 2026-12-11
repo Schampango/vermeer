@@ -45,6 +45,15 @@ Befehle (gut 0,1 %) bleiben als `' asm: …` stehen, weil kein Muster passt.
 Die Adressen passen zu `build/extracted/program.lst`, dort kann man jede Zeile
 im Maschinencode nachprüfen.
 
+## Sprechende Namen
+
+`tools/vermeer/names.py` ordnet gesicherten Variablen und SUBs Namen zu
+(`v_f66` → `tageslohn`, `a_902` → `arbeiter`, `SUB_22166` → `TextAn` …). Die
+Liste steht mit Bedeutung und Adresse auch im Kopf von `vermeer.bas`. Die
+Speicherroutine hat dabei viel geholfen: Sie schreibt alle wichtigen Variablen
+in fester Reihenfolge, und die alten Spielstände zeigen, welche Werte darin
+stehen (siehe [spielstand.md](spielstand.md)).
+
 ## Was schon lesbar ist
 
 Die wichtigsten Hilfsroutinen der Entwickler:
@@ -56,23 +65,38 @@ Die wichtigsten Hilfsroutinen der Entwickler:
 | `SUB_206c8(spalte, zeile)` | JA/NEIN-Abfrage mit Maus, Ergebnis in `v_f54%` |
 | `SUB_20b08(x, y, b, h)` | Rechteck löschen (RECTFILL in Farbe 0) |
 
-Beispiel aus dem Spiel, der **Streik** (ab `L_03666`, Kommentare von Hand):
+Beispiel aus dem Spiel, der **Streik** (ab `L_03666`), so wie ihn der
+Decompiler jetzt ausgibt, ohne Nacharbeit von Hand:
 
 ```basic
-IF NOT (0 <= v_f5e%) THEN GOTO L_0390a              ' nur auf einer Plantage
-IF (0 < a_902%(spieler, plantage) AND a_91c%(spieler, plantage) < INT(v_f66!)) = 0 THEN GOTO L_0390a
-  CLS                                              ' Arbeiter vorhanden und Lohn zu niedrig
-  v_5a2$ = "Streik !": CALL SUB_20cae(10)
-  v_5a2$ = "Ihre Arbeiter fordern " + STR$(INT(v_f66!)) + " Mark Tageslohn!"
-  ...
-  CALL SUB_206c8(35, 16)                           ' JA/NEIN
-  IF NOT (0 = v_f54%) THEN GOTO L_03880
-    a_91c(spieler, plantage) = CINT(INT(v_f66!))    ' JA: Lohn auf Tageslohn anheben
-  ...
-L_03880:                                           ' NEIN: Arbeiter wandern ab
-  a_902(4, plantage) = a_902%(spieler, plantage) + a_902%(4, plantage)
-  a_902%(spieler, plantage) = 0
+L_03666:   ' GOSUB-Ziel
+  IF NOT (0 <= plantage%) THEN GOTO L_0390a
+  IF (0 < arbeiter%(spieler%, plantage%) AND lohn%(spieler%, plantage%) < INT(tageslohn!)) = 0 THEN GOTO L_0390a
+  CLS
+  zeile$ = "Streik !"
+  CALL Zentriert(10)
+  zeile$ = "Ihre Arbeiter fordern " + STR$(INT(tageslohn!)) + " Mark Tageslohn!"
+  CALL Zentriert(12)
+  zeile$ = "Sind Sie einverstanden ?"
+  CALL Zentriert(14)
+  v_f6c% = antwort%
+  CALL JaNein(35, 16)
+  IF NOT (0 = antwort%) THEN GOTO L_03880
+  lohn%(spieler%, plantage%) = CINT(INT(tageslohn!))
+  GOTO L_03900
+L_03880:
+  arbeiter%(4, plantage%) = arbeiter%(spieler%, plantage%) + arbeiter%(4, plantage%)
+  arbeiter%(spieler%, plantage%) = 0
+L_03900:
+  antwort% = v_f6c%
+L_0390a:
+  RETURN
 ```
+
+Also: Wenn auf der gewählten Plantage Arbeiter sind und ihr Lohn unter dem
+aktuellen Tageslohn liegt, streiken sie. Wer zustimmt, zahlt künftig den
+Tageslohn. Wer ablehnt, verliert alle Arbeiter dieser Plantage an den Pool
+der freien Arbeiter (Spieler-Index 4).
 
 Und die **Reise** (ab `L_02cba`, vorläufig gelesen): Die Entfernung ist der
 Manhattan-Abstand der Stadtkoordinaten aus `DATEN.VAM` (`a_6c6%`, `a_6e0%`).
@@ -84,9 +108,7 @@ Zurück?“. Bei „Nein“ kommt man trotzdem an, bekommt aber „14 Tage Aufen
 
 ## Grenzen (Stand jetzt)
 
-- Variablen haben nur Adressen, keine sprechenden Namen. Das ist der nächste
-  Schritt: Aus dem Zusammenhang benennen (`v_f5a%` = aktueller Spieler,
-  `a_b8c!` = Geld je Spieler, `v_f66!` = Tageslohn …).
+- Rund 40 Variablen sind benannt, viele weitere tragen noch ihre Adresse.
 - Bedingungen stehen noch als `IF … THEN GOTO`; IF/ELSE-Blöcke werden noch nicht
   gebildet.
 - Bibliotheksaufrufe mit Strings zeigen manchmal `PEEK(a5)` statt `LEN(…)`.
