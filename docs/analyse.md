@@ -170,13 +170,13 @@ Die gesicherten Spielstände zeigen, wie weit die Leute damals kamen:
 ANDREAS schaffte 1928 über 12 Millionen. `SIMON` (POSEIDON, 10^17) ist
 offensichtlich geschummelt.
 
-Der Rest wird benannt, sobald die `WRITE#`-Reihenfolge im Code gefunden ist.
+**Inzwischen vollständig entschlüsselt:** siehe [spielstand.md](spielstand.md).
 
 ## Nächste Schritte
 
 1. ~~Laufzeitbibliothek benennen~~ (erledigt)
 2. ~~Decompiler~~ (erste Fassung erledigt, siehe decompiler.md)
 3. Variablen sprechend benennen, IF/ELSE-Blöcke bilden
-4. Speicher- und Laderoutine finden → Spielstand vollständig benennen
+4. ~~Speicher- und Laderoutine finden → Spielstand vollständig benennen~~ (erledigt)
 5. Spielregeln (Preise, Ernten, Streiks, Auktionen, Fälschungen, Spielende)
    herausschreiben

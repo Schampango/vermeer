@@ -882,8 +882,23 @@ COND = {"eq", "ne", "lt", "le", "gt", "ge", "mi", "pl", "cs", "cc", "hi", "ls", 
 
 MAIN_START = 0x23C  # davor: Lader und DATA-Zeile
 
+_NAME_RE = re.compile(r"\b((?:v|a)_[0-9a-f]+|SUB_[0-9a-f]{5})\b")
 
-def decompile(code: bytes, start=MAIN_START, end=None, passes=2) -> str:
+
+def apply_names(lines: list[str]) -> list[str]:
+    from .names import NAMES, SUBS
+
+    def rep(m):
+        k = m.group(1)
+        if k in NAMES:
+            return NAMES[k][0]
+        if k in SUBS:
+            return SUBS[k][0]
+        return k
+    return [_NAME_RE.sub(rep, l) for l in lines]
+
+
+def decompile(code: bytes, start=MAIN_START, end=None, passes=2, names=True) -> str:
     hints: dict = {}
     d = None
     for _ in range(passes):
@@ -898,4 +913,15 @@ def decompile(code: bytes, start=MAIN_START, end=None, passes=2) -> str:
     for off, n in sorted(d.array_size.items()):
         head.append(f"'   a_{off:x}{d.array_type(off)}  ({names[n]})")
     head.append("")
-    return "\n".join(head + structure_subs(structure_for(tidy(lines))))
+    body = structure_subs(structure_for(tidy(lines)))
+    if names:
+        from .names import NAMES, SUBS
+        head.append("' Benannte Variablen (Name ← Adressname: Bedeutung):")
+        for k, (n, desc) in NAMES.items():
+            head.append(f"'   {n:<16} ← {k:<7} {desc}")
+        for k, (n, desc) in SUBS.items():
+            head.append(f"'   {n:<16} ← {k} {desc}")
+        head.append("")
+        head = apply_names(head[:5]) + head[5:]
+        body = apply_names(body)
+    return "\n".join(head + body)
