@@ -3,7 +3,7 @@
 
     python3 tools/extract.py [ADF] [ZIELORDNER]
 
-Standard: original/adf/vermeer_de_qtx.adf → build/extracted/
+Standard: original/adf/vermeer_de_sca.adf → build/extracted/
 Benötigt: pip install amitools capstone pillow
 """
 from __future__ import annotations
@@ -14,13 +14,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from vermeer import adf, datenvam, disasm, exe, gfx, history  # noqa: E402
+from vermeer import adf, datenvam, decompile, disasm, exe, gfx, history  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def main(argv: list[str]) -> int:
-    src = Path(argv[1]) if len(argv) > 1 else ROOT / "original/adf/vermeer_de_qtx.adf"
+    src = Path(argv[1]) if len(argv) > 1 else ROOT / "original/adf/vermeer_de_sca.adf"
     out = Path(argv[2]) if len(argv) > 2 else ROOT / "build/extracted"
     disk = out / "disk"
     info = adf.extract(src, disk)
@@ -56,10 +56,11 @@ def main(argv: list[str]) -> int:
     (out / "program.bin").write_bytes(x.program)
     (out / "runtime.bin").write_bytes(x.runtime)
     (out / "program.lst").write_text(disasm.listing(x.program), encoding="utf-8")
+    (out / "program.bas").write_text(decompile.decompile(x.program), encoding="utf-8")
     calls = disasm.runtime_calls(x.program)
     (out / "runtime_calls.json").write_text(json.dumps(calls, indent=1))
     print(f"Programm {len(x.program)} Byte, Laufzeit {len(x.runtime)} Byte, "
-          f"{sum(calls.values())} Laufzeitaufrufe → {out / 'program.lst'}")
+          f"{sum(calls.values())} Laufzeitaufrufe → program.lst, program.bas")
     return 0
 
 

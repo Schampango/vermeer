@@ -1,0 +1,93 @@
+# Der Decompiler
+
+`tools/vermeer/decompile.py` übersetzt den compilierten 68000-Code zurück in
+BASIC-artigen Pseudocode. Das Ergebnis liegt in
+[decompiled/vermeer.bas](decompiled/vermeer.bas) und wird von
+`python3 tools/extract.py` neu erzeugt (dauert etwa eine Sekunde).
+
+Aus rund 44.000 Maschinenbefehlen werden etwa 4.500 Zeilen Pseudocode. 64
+Befehle (gut 0,1 %) bleiben als `' asm: …` stehen, weil kein Muster passt.
+
+## Wie er arbeitet
+
+1. **Disassemblieren** mit capstone. Textkonstanten im Code werden erkannt
+   (`BSR.B` über den Text).
+2. **Symbolisch ausführen:** Register, Prozessorstack (A7) und String-Stack (A5)
+   enthalten keine Zahlen, sondern Ausdrücke. Aus
+   `move.w $f5a(a2),d0 / ext.l d0 / move.w d0,-(a7) / lea $866(a2),a1 / jsr ARRAY_INDEX`
+   wird so `a_866%(v_f5a%)`.
+3. **Laufzeitaufrufe** werden als BASIC-Befehle ausgegeben (Tabelle in
+   `tools/vermeer/runtime_map.py`, alle 72 benutzten Einträge sind benannt).
+4. **Compiler-Muster** werden zusammengefasst:
+   - Prüfung „Feld schon angelegt?“ (`tst.l (a1) / bne / ERROR 5`) fällt weg
+   - Gleitkomma-Vorzeichenwechsel, Gleitkomma-Vergleich, `ABS`
+   - `x - x \ n * n` → `x MOD n`
+   - `RT[$4b8]` als Ein-Zeichen-Puffer → `CHR$(…)`
+   - FOR/NEXT-Schleifen
+   - SUB-Rahmen (Rekursionssperre, `ERROR 36`/`ERROR 3`) → `SUB name(p1, p2…) STATIC`
+5. **Typen:** Die Elementgröße jedes Feldes steht in den Initialisierungen am
+   Programmanfang (`$a002` = Ganzzahl, `$a006` = String …). Bei einfachen
+   Variablen schließt ein zweiter Durchlauf aus der Benutzung auf `!`
+   (Gleitkomma) oder `$` (String).
+
+## Namen lesen
+
+| Name | Bedeutung |
+|---|---|
+| `v_f5a%` | Variable an Offset `$f5a` im Variablenbereich (A2), Typ Ganzzahl |
+| `a_866%(i)` | Feld an Offset `$866` |
+| `g_564` | Hilfsvariable des Compilers (A3), z. B. für `INPUT#` |
+| `RT[$aa]` | Feld in den Daten der Laufzeitbibliothek (A0) |
+| `SUB_22166` | Unterprogramm an Adresse `$22166` im Spielcode |
+| `L_03666` | Sprungmarke, `' GOSUB-Ziel` = Ziel von GOSUB |
+| `p1, p2 …` | Parameter eines SUB |
+
+Die Adressen passen zu `build/extracted/program.lst`, dort kann man jede Zeile
+im Maschinencode nachprüfen.
+
+## Was schon lesbar ist
+
+Die wichtigsten Hilfsroutinen der Entwickler:
+
+| SUB | Bedeutung |
+|---|---|
+| `SUB_22166(zeile, spalte, text$)` | Text an Position ausgeben (MOVE + TEXT) |
+| `SUB_20cae(zeile)` | Text in `v_5a2$` zentriert ausgeben |
+| `SUB_206c8(spalte, zeile)` | JA/NEIN-Abfrage mit Maus, Ergebnis in `v_f54%` |
+| `SUB_20b08(x, y, b, h)` | Rechteck löschen (RECTFILL in Farbe 0) |
+
+Beispiel aus dem Spiel, der **Streik** (ab `L_03666`, Kommentare von Hand):
+
+```basic
+IF NOT (0 <= v_f5e%) THEN GOTO L_0390a              ' nur auf einer Plantage
+IF (0 < a_902%(spieler, plantage) AND a_91c%(spieler, plantage) < INT(v_f66!)) = 0 THEN GOTO L_0390a
+  CLS                                              ' Arbeiter vorhanden und Lohn zu niedrig
+  v_5a2$ = "Streik !": CALL SUB_20cae(10)
+  v_5a2$ = "Ihre Arbeiter fordern " + STR$(INT(v_f66!)) + " Mark Tageslohn!"
+  ...
+  CALL SUB_206c8(35, 16)                           ' JA/NEIN
+  IF NOT (0 = v_f54%) THEN GOTO L_03880
+    a_91c(spieler, plantage) = CINT(INT(v_f66!))    ' JA: Lohn auf Tageslohn anheben
+  ...
+L_03880:                                           ' NEIN: Arbeiter wandern ab
+  a_902(4, plantage) = a_902%(spieler, plantage) + a_902%(4, plantage)
+  a_902%(spieler, plantage) = 0
+```
+
+Und die **Reise** (ab `L_02cba`, vorläufig gelesen): Die Entfernung ist der
+Manhattan-Abstand der Stadtkoordinaten aus `DATEN.VAM` (`a_6c6%`, `a_6e0%`).
+Der Faktor `a_832%` ist 5, wenn Start und Ziel beide in Europa (Stadtindex
+0–5) oder beide in Nordamerika (15–17) liegen, sonst 1. Die Kosten sind
+`(Faktor MOD 4) × Entfernung × 5 × Tageslohn`, die Reisedauer
+`Faktor × Entfernung × 1,5` – was das genau bedeutet, klärt die weitere Analyse. Reicht das Geld nicht, fragt das Spiel „Ihr Geld reicht nicht!
+Zurück?“. Bei „Nein“ kommt man trotzdem an, bekommt aber „14 Tage Aufenthalt“.
+
+## Grenzen (Stand jetzt)
+
+- Variablen haben nur Adressen, keine sprechenden Namen. Das ist der nächste
+  Schritt: Aus dem Zusammenhang benennen (`v_f5a%` = aktueller Spieler,
+  `a_b8c!` = Geld je Spieler, `v_f66!` = Tageslohn …).
+- Bedingungen stehen noch als `IF … THEN GOTO`; IF/ELSE-Blöcke werden noch nicht
+  gebildet.
+- Bibliotheksaufrufe mit Strings zeigen manchmal `PEEK(a5)` statt `LEN(…)`.
+- Ein paar Laufzeitfunktionen sind nur vermutet (siehe `runtime_map.py`).

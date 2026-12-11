@@ -21,8 +21,10 @@ aus dem Maschinencode zurückgewonnen.
 - [x] Farbpaletten gefunden (in `DATEN.VAM`), alle 105 Grafiken in Originalfarben exportiert
 - [x] Stammdaten (`DATEN.VAM`) und Ereignisse (`v.his/A–N`) lesbar
 - [x] Spielstand-Format grob kartiert, 16 echte Spielstände von 1989–1995 gesichert
-- [ ] Sprungtabelle der Laufzeitbibliothek vollständig benennen (7 sicher, 9 vermutet, von 72 benutzten Einträgen)
-- [ ] Decompiler: compilierten Code zurück in lesbares BASIC-artiges Pseudocode übersetzen
+- [x] Alle 72 benutzten Funktionen der Laufzeitbibliothek benannt (Großteil sicher, Rest vermutet)
+- [x] Decompiler: Maschinencode → BASIC-Pseudocode, siehe [docs/decompiler.md](docs/decompiler.md)
+      und das Ergebnis [docs/decompiled/vermeer.bas](docs/decompiled/vermeer.bas)
+- [ ] Variablen sprechend benennen, IF/ELSE-Blöcke bilden
 - [ ] Spielregeln dokumentieren
 
 Danach: **Phase 1** Web-App (TypeScript, Canvas, eine einzelne HTML-Datei),
@@ -58,6 +60,7 @@ Das erzeugt in `build/extracted/`:
 - `program.bin`, `runtime.bin` – Spielcode und Laufzeitbibliothek
 - `program.lst` – kommentiertes Disassembly des Spielcodes (Laufzeitaufrufe
   benannt, Texte im Klartext, interne Aufrufziele aufgelöst)
+- `program.bas` – der decompilierte Pseudocode
 
 ## Rechte
 
