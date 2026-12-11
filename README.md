@@ -29,8 +29,20 @@ aus dem Maschinencode zurückgewonnen.
 - [ ] Restliche Variablen benennen, IF/ELSE-Blöcke bilden
 - [ ] Spielregeln dokumentieren
 
-Danach: **Phase 1** Web-App (TypeScript, Canvas, eine einzelne HTML-Datei),
-**Phase 2** Abgleich mit dem Original anhand der alten Spielstände.
+**Phase 1: Web-Version** (erste spielbare Fassung)
+
+Der unveränderte Originalcode läuft in `web/` auf einem nachgebauten
+68000-Prozessor mit einer kleinen AmigaOS-Nachbildung (exec, dos, graphics,
+intuition, console.device) – ohne Kickstart-ROM. Ergebnis ist eine einzige
+HTML-Datei: [`spielen/index.html`](spielen/index.html) herunterladen und im
+Browser öffnen.
+
+- [x] Titelbild, Spielstart, Namenseingabe, Hauptbildschirm, Reisen getestet
+- [x] Maus, Tastatur (deutsche Belegung), Spielstände im Browser, Import/Export
+- [ ] Ton und Sprachausgabe (audio.device / narrator.device fehlen noch)
+- [ ] Alle Spielbereiche durchgetestet (Bank, Markt, Plantagen, Auktion, Galerie)
+
+Selbst bauen: `cd web && npm install && npm run build` (vorher `python3 tools/extract.py`).
 
 Details zu allen Befunden: [docs/analyse.md](docs/analyse.md)
 
@@ -44,7 +56,8 @@ Details zu allen Befunden: [docs/analyse.md](docs/analyse.md)
 | `original/savegames/` | Echte Spielstände von Spielern aus 1989–1995 (Testmaterial) |
 | `tools/` | Python-Werkzeuge zum Auspacken und Analysieren |
 | `docs/` | Analyse und Dokumentation |
-| `web/` | die Web-App (folgt) |
+| `web/` | die Web-App: 68000-Emulator (`src/m68k.ts`), AmigaOS-Nachbildung (`src/amiga.ts`), Oberfläche (`src/main.ts`) |
+| `spielen/` | fertige Web-Version als einzelne HTML-Datei |
 | `build/` | lokal erzeugte Dateien, nicht im Repository |
 
 ## Werkzeuge benutzen

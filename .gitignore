@@ -11,3 +11,5 @@ __pycache__/
 # Node / Web-Build
 node_modules/
 web/dist/
+web/build/
+web/src/disk-data.ts
