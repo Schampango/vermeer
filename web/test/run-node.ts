@@ -37,9 +37,11 @@ function png(path: string, w: number, h: number, rgba: Uint8Array) {
 const m = new Amiga();
 m.log = (s) => console.log(`[${m.frame}] ${s}`);
 m.trace = !!process.env.TRACE;
+m.onSave = (n, d) => { console.log(`GESPEICHERT ${n}: ${d.length} Byte, ${new TextDecoder("latin1").decode(d).split("\n").length - 1} Zeilen`); writeFileSync("build/save_" + n.replace(/\//g, "_"), d); };
 if (process.env.RING) { m.pcRing = new Uint32Array(4096); m.breakOnText = process.env.RING; }
 if (process.env.BREAK) { m.pcRing = new Uint32Array(4096); m.breakPC = parseInt(process.env.BREAK, 16); }
 loadDir(m, diskDir);
+if (process.env.PRELOAD) { const [path, name] = process.env.PRELOAD.split(":"); m.files.set(name, new Uint8Array(readFileSync(path))); }
 m.boot("vermeer");
 
 const frames = Number(process.argv[2] ?? 300);
@@ -48,6 +50,7 @@ const script = new Map<number, InputEvent[]>();
 for (const part of (process.argv[3] ?? "").split(";").filter(Boolean)) {
   const [f, act, arg] = part.split(":");
   const evs: InputEvent[] = [];
+  if (act === "move") { const [x, y] = arg.split(",").map(Number); evs.push({ kind: "move", x, y }); }
   if (act === "click") { const [x, y] = arg.split(",").map(Number); evs.push({ kind: "move", x, y }, { kind: "down", x, y }); script.set(Number(f) + 3, [{ kind: "up", x, y }]); }
   if (act === "type") evs.push({ kind: "key", key: -1, qual: 0, rawkey: 0, x: -2, y: 0, ...({ text: arg } as object) } as InputEvent);
   if (act === "shot") evs.push({ kind: "move", x: -1 });
@@ -65,8 +68,12 @@ try {
       else if (e.x !== -1) m.input.push(e);
     }
     m.vblank();
-    const c0 = m.cpu.cycles; m.runSlice(400000); totalInstr += (m.cpu.cycles - c0) / 4;
+    const c0 = m.cpu.cycles; m.runSlice(Number(process.env.BUDGET ?? 400000)); totalInstr += (m.cpu.cycles - c0) / 4;
     lastPC = m.cpu.pc;
+    if (process.env.WATCH2 && f >= 140 && f <= 200 && f % 3 === 0) {
+      const v = (o: number) => (m.r16(0x1fd02 + o) << 16) >> 16;
+      console.log(f, "f54", v(0xf54), "fba", v(0xfba), "fbc", v(0xfbc), "fbe", v(0xfbe), "pc", m.cpu.pc.toString(16));
+    }
     if (process.env.WATCH && f >= 595 && f <= 620) {
       const a0 = 0x4df70; const r = (o: number, n: number) => n === 1 ? m.mem[a0 + o] : n === 2 ? m.r16(a0 + o) : m.r32(a0 + o);
       const a2 = m.cpu.a[2]; const v = (o: number) => (m.r16(0x1fd02 + o) << 16) >> 16;
