@@ -118,30 +118,45 @@ export class Amiga implements Bus {
   // ------------------------------------------------------------ bus
   read8(a: number) {
     a >>>= 0;
+    this.busCycles += 4;
     if (a < MEM_SIZE) return this.mem[a];
     return this.hwRead(a, 1);
   }
   read16(a: number) {
     a >>>= 0;
+    this.busCycles += 4;
     if (a + 1 < MEM_SIZE) return (this.mem[a] << 8) | this.mem[a + 1];
     return this.hwRead(a, 2);
   }
   read32(a: number) {
     a >>>= 0;
+    this.busCycles += 8;
     if (a + 3 < MEM_SIZE) return ((this.mem[a] << 24) | (this.mem[a + 1] << 16) | (this.mem[a + 2] << 8) | this.mem[a + 3]) >>> 0;
     return ((this.read16(a) << 16) | this.read16(a + 2)) >>> 0;
   }
   wlo = -1; whi = -1;
+  /** Approximate 68000 time: 4 cycles per bus word, plus extras (MUL/DIV, OS calls). */
+  busCycles = 0;
+  /** Extra time for the OS call being handled (set by graphics handlers). */
+  hleCost = 0;
+  /** CPU time per frame while the game runs a loop that polls mouse/joystick (about an Amiga 500). */
+  pollCycles = 40000;
+  private sliceStart = 0;
+  private polled = -1e12;
+  ciaLog: Map<number, number> | null = null;
+  time() { return this.busCycles + this.cpu.extraCycles; }
   private wchk(a: number, n: number, v: number) { if (a + n > this.wlo && a < this.whi) console.log(`[${this.frame}] W${n} ${a.toString(16)}=${(v>>>0).toString(16)} pc=${this.cpu.lastPC.toString(16)}`); }
-  write8(a: number, v: number) { a >>>= 0; if (this.whi > 0) this.wchk(a, 1, v); if (a < MEM_SIZE) this.mem[a] = v; }
-  write16(a: number, v: number) { a >>>= 0; if (this.whi > 0) this.wchk(a, 2, v); if (a + 1 < MEM_SIZE) { this.mem[a] = v >> 8; this.mem[a + 1] = v; } }
-  write32(a: number, v: number) { if (this.whi > 0) this.wchk(a >>> 0, 4, v);
+  write8(a: number, v: number) { a >>>= 0; this.busCycles += 4; if (this.whi > 0) this.wchk(a, 1, v); if (a < MEM_SIZE) this.mem[a] = v; }
+  write16(a: number, v: number) { a >>>= 0; this.busCycles += 4; if (this.whi > 0) this.wchk(a, 2, v); if (a + 1 < MEM_SIZE) { this.mem[a] = v >> 8; this.mem[a + 1] = v; } }
+  write32(a: number, v: number) { this.busCycles += 8; if (this.whi > 0) this.wchk(a >>> 0, 4, v);
     a >>>= 0;
     if (a + 3 < MEM_SIZE) { this.mem[a] = v >>> 24; this.mem[a + 1] = v >>> 16; this.mem[a + 2] = v >>> 8; this.mem[a + 3] = v; }
   }
 
   private hwRead(a: number, size: number): number {
     // CIA-A PRA ($BFE001 and mirrors): bit 6 = left mouse button (active low)
+    // The game reads mouse button or joystick itself: it runs a loop that waits for input.
+    if (!this.inNested) { this.polled = this.time(); if (this.ciaLog) this.ciaLog.set(this.frame, (this.ciaLog.get(this.frame) ?? 0) + 1); }
     if ((a & 0xfff000) === 0xbfe000) return (this.mouseDown ? 0 : 0x40) | 0x80 | 0x3f;
     if (a === 0xdff00a || a === 0xdff00c) return 0; // JOYxDAT
     if (a === 0xdff006) return (this.frame * 7) & 0xffff; // VHPOSR
@@ -231,7 +246,9 @@ export class Amiga implements Bus {
       const nm = LVO[lib.name.replace(".library", "")]?.[lvo]?.[0] ?? "?";
       this.log(`${lib.name} ${nm} d0=${cpu.d[0].toString(16)} d1=${cpu.d[1].toString(16)} a0=${cpu.a[0].toString(16)} a1=${cpu.a[1].toString(16)} ret=${this.r32(cpu.a[7]).toString(16)}`);
     }
+    this.hleCost = 150;
     const r = f(this);
+    this.busCycles += this.hleCost;
     if (r === "block") {
       cpu.pc = cpu.lastPC; // retry later
       this.yieldRequested = true;
@@ -306,10 +323,14 @@ export class Amiga implements Bus {
 
   // ------------------------------------------------------------ run loop
   /** Run until the program yields (waits for input / next frame) or the budget is used. */
-  runSlice(maxInstr: number): void {
+  runSlice(maxInstr: number, maxCycles = Infinity): void {
     this.yieldRequested = false;
     const cpu = this.cpu;
     let i = 0;
+    this.sliceStart = this.time();
+    // polling for input during the last frames → the game runs a timed loop: real Amiga speed
+    if (this.time() - this.polled < 4_000_000) maxCycles = Math.min(maxCycles, this.pollCycles);
+    const end = this.sliceStart + maxCycles;
     if (this.pcRing) {
       const ring = this.pcRing;
       while (i < maxInstr && !this.yieldRequested && !this.exited) {
@@ -320,7 +341,7 @@ export class Amiga implements Bus {
       }
       return;
     }
-    while (i < maxInstr && !this.yieldRequested && !this.exited) {
+    while (i < maxInstr && !this.yieldRequested && !this.exited && this.time() < end) {
       cpu.step();
       i++;
       if (this.pendingSoft.length && (i & 255) === 0) this.runSoftInts();
@@ -330,6 +351,7 @@ export class Amiga implements Bus {
   intServers: number[] = [];
   irqStub = 0;
   private nestedDone = false;
+  private inNested = false;
 
   vblank() {
     this.frame++;
@@ -355,12 +377,14 @@ export class Amiga implements Bus {
     c.a[1] = data; c.a[5] = code; c.a[6] = this.execBase; c.d[1] = 0x20; c.a[0] = 0xdff000;
     c.pc = code;
     this.nestedDone = false;
+    this.inNested = true;
     if (this.pcRing) {
       for (let i = 0; i < 200000 && !this.nestedDone; i++) {
         if (c.pc === this.breakPC) throw new CPUError("Haltepunkt (Interrupt)", c.pc);
         this.pcRing[this.ringPos++ & 4095] = c.pc | 0x80000000; c.step();
       }
     } else for (let i = 0; i < 200000 && !this.nestedDone; i++) c.step();
+    this.inNested = false;
     c.d.set(d); c.a.set(a); c.pc = pc; c.sr = sr; c.lastPC = last;
     this.yieldRequested = yr;
   }
@@ -594,7 +618,13 @@ export class Amiga implements Bus {
   }
   private isUserPort(port: number) { return this.portMsgs.has(port); }
   getMsg(port: number): number {
-    if (this.isUserPort(port)) return this.portMsgs.get(port)!.shift() ?? 0;
+    if (this.isUserPort(port)) {
+      const msg = this.portMsgs.get(port)!.shift() ?? 0;
+      // An empty poll means the game is in a busy loop that waits for input. Those loops
+      // (auction clock, animations) were timed by the speed of a real Amiga: once this
+      // frame has used that much time, continue with the next frame.
+      return msg;
+    }
     // generic port: messages queued in exec list
     return this.listRemHead(port + 20);
   }
@@ -741,7 +771,7 @@ export class Amiga implements Bus {
     const RP = Amiga.RP;
     const g = this.addLib("graphics.library", 110, 0x200, {
       54: (m) => m.cpu.d[0] * 8,                    // TextLength
-      60: (m) => { m.text(m.cpu.a[1], m.cpu.a[0], m.cpu.d[0]); }, // Text
+      60: (m) => { m.hleCost += 600 + 400 * m.cpu.d[0]; m.text(m.cpu.a[1], m.cpu.a[0], m.cpu.d[0]); }, // Text
       66: () => 0,                                  // SetFont
       72: (m) => m.fontStruct,                      // OpenFont
       78: () => {},                                 // CloseFont
@@ -771,7 +801,7 @@ export class Amiga implements Bus {
         const n = (c.d[1] & 2) ? (c.d[0] >>> 16) * (c.d[0] & 0xffff) : c.d[0];
         m.mem.fill(0, c.a[1], Math.min(c.a[1] + n, MEM_SIZE));
       },
-      306: (m) => { const c = m.cpu; m.rectFill(c.a[1], W(c.d[0]), W(c.d[1]), W(c.d[2]), W(c.d[3])); }, // RectFill
+      306: (m) => { const c = m.cpu; m.hleCost += m.blitCost(W(c.d[2]) - W(c.d[0]) + 1, W(c.d[3]) - W(c.d[1]) + 1, 4); m.rectFill(c.a[1], W(c.d[0]), W(c.d[1]), W(c.d[2]), W(c.d[3])); }, // RectFill
       318: (m) => m.readPixel(m.cpu.a[1], W(m.cpu.d[0]), W(m.cpu.d[1])), // ReadPixel
       324: (m) => { const rp = m.cpu.a[1]; m.plot(rp, W(m.cpu.d[0]), W(m.cpu.d[1]), m.mem[rp + RP.FgPen]); return 0; }, // WritePixel
       342: (m) => { m.mem[m.cpu.a[1] + RP.FgPen] = m.cpu.d[0]; },  // SetAPen
@@ -944,7 +974,14 @@ export class Amiga implements Bus {
   private area: [number, number][] = [];
   areaMove(rp: number, x: number, y: number) { if (this.area.length > 1) this.areaEnd(rp); this.area = [[x, y]]; }
   areaDraw(_rp: number, x: number, y: number) { this.area.push([x, y]); }
+  /** Blitter time for an area: words × lines × planes × cycles per word. */
+  blitCost(w: number, h: number, perWord: number) { return w > 0 && h > 0 ? Math.ceil(w / 16 + 1) * h * 4 * perWord : 0; }
+
   areaEnd(rp: number) {
+    if (this.area.length > 2) {
+      const xs = this.area.map(p => p[0]), ys = this.area.map(p => p[1]);
+      this.hleCost += 2000 + this.blitCost(Math.max(...xs) - Math.min(...xs) + 1, Math.max(...ys) - Math.min(...ys) + 1, 8);
+    }
     const pts = this.area; this.area = [];
     if (pts.length < 2) return;
     const pen = this.mem[rp + Amiga.RP.FgPen];
@@ -1002,6 +1039,7 @@ export class Amiga implements Bus {
   }
   clipBlit(src: number, sx: number, sy: number, drp: number, dx: number, dy: number, w: number, h: number, mt: number, srcIsBitmap = false) {
     if (this.trace) this.log(`ClipBlit src(${sx},${sy}) → (${dx},${dy}) ${w}x${h} mt=${mt.toString(16)}`);
+    this.hleCost += 300 + this.blitCost(w, h, 8);
     const sbm = srcIsBitmap ? src : this.rpBitmap(src);
     const sox = srcIsBitmap ? 0 : this.rpOffX(src), soy = srcIsBitmap ? 0 : this.rpOffY(src);
     this.bltBitMap(sbm, sx + sox, sy + soy, this.rpBitmap(drp), dx + this.rpOffX(drp), dy + this.rpOffY(drp), w, h, mt);

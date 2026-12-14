@@ -34,6 +34,7 @@ export class M68K {
   x = 0; n = 0; z = 0; v = 0; c = 0;
   srHigh = 0x2000; // supervisor bit + interrupt mask, kept but unused
   cycles = 0;
+  extraCycles = 0;
   stopped = false;
   onLineA: ((op: number) => void) | null = null;
   onTrap: ((n: number) => void) | null = null;
@@ -491,6 +492,7 @@ export class M68K {
     const opm = (op >> 6) & 7;
     if (opm === 3 || opm === 7) { // DIVU / DIVS
       const src = this.ea(mode, reg, 2);
+      this.extraCycles += 136;
       const signed = opm === 7;
       const divisor = signed ? sx16(src) : src;
       if (divisor === 0) throw new CPUError("division by zero", this.lastPC);
@@ -619,6 +621,7 @@ export class M68K {
     const opm = (op >> 6) & 7;
     if (opm === 3 || opm === 7) { // MULU / MULS
       const s = this.ea(mode, reg, 2);
+      this.extraCycles += 34;
       let r: number;
       if (opm === 7) r = Math.imul(sx16(s), sx16(this.d[dr] & 0xffff));
       else r = (s & 0xffff) * (this.d[dr] & 0xffff);
