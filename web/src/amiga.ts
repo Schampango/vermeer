@@ -812,9 +812,30 @@ export class Amiga implements Bus {
     }
   }
   rectFill(rp: number, x0: number, y0: number, x1: number, y1: number) {
-    if (this.trace) this.log(`RectFill ${x0},${y0}-${x1},${y1} pen ${this.mem[rp + Amiga.RP.FgPen]} mode ${this.mem[rp + Amiga.RP.DrawMode]}`);
-    const pen = this.mem[rp + Amiga.RP.FgPen];
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.plot(rp, x, y, pen);
+    if (this.trace) this.log(`RectFill ${x0},${y0}-${x1},${y1} pen ${this.mem[rp + Amiga.RP.FgPen]} bg ${this.mem[rp + Amiga.RP.BgPen]} mode ${this.mem[rp + Amiga.RP.DrawMode]} ptrn ${this.r32(rp + 8).toString(16)} sz ${this.mem[rp + 29]}`);
+    this.fillSpan(rp, x0, x1, y0, y1);
+  }
+  /** Fill a rectangle honouring the RastPort's area pattern (AreaPtrn/AreaPtSz) and draw mode. */
+  fillSpan(rp: number, x0: number, x1: number, y0: number, y1: number) {
+    const RP = Amiga.RP;
+    const fg = this.mem[rp + RP.FgPen], bg = this.mem[rp + RP.BgPen];
+    const mode = this.mem[rp + RP.DrawMode];
+    const ptrn = this.r32(rp + 8);
+    const sz = (this.mem[rp + 29] << 24) >> 24;
+    if (!ptrn || sz <= 0) {
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.plot(rp, x, y, fg);
+      return;
+    }
+    const rows = 1 << sz;
+    for (let y = y0; y <= y1; y++) {
+      const word = this.r16(ptrn + ((y & (rows - 1)) << 1));
+      for (let x = x0; x <= x1; x++) {
+        const on = (word >> (15 - (x & 15))) & 1;
+        if (mode & 2) { if (on) this.plot(rp, x, y, 0); }        // COMPLEMENT
+        else if (on) this.plot(rp, x, y, (mode & 4) ? bg : fg);   // INVERSVID swaps
+        else if (mode & 1) this.plot(rp, x, y, (mode & 4) ? fg : bg); // JAM2
+      }
+    }
   }
   draw(rp: number, x1: number, y1: number) {
     const RP = Amiga.RP;
@@ -886,7 +907,8 @@ export class Amiga implements Bus {
         if ((ay <= y && by > y) || (by <= y && ay > y)) xs.push(ax + (y - ay) * (bx - ax) / (by - ay));
       }
       xs.sort((a, b) => a - b);
-      for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.ceil(xs[k]); x <= Math.floor(xs[k + 1]); x++) this.plot(rp, x, y, pen);
+      for (let k = 0; k + 1 < xs.length; k += 2) this.fillSpan(rp, Math.ceil(xs[k]), Math.floor(xs[k + 1]), y, y);
+      void pen;
     }
   }
   flood(rp: number, mode: number, x: number, y: number) {
