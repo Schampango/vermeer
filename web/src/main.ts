@@ -72,10 +72,16 @@ function wakeAudio() { const ac = audioCtx(); if (ac && ac.state === "suspended"
 window.addEventListener("pointerdown", wakeAudio);
 window.addEventListener("keydown", wakeAudio);
 
-function frame() {
-  if (running) {
+// The Amiga (PAL) shows 50 frames per second; screens refresh at 60, 120 Hz or more.
+let lastTime = -1, owed = 0;
+function frame(now: number) {
+  if (lastTime < 0) lastTime = now;
+  owed = Math.min(owed + (now - lastTime) / 20, 4); // 20 ms per Amiga frame, catch up at most 4
+  lastTime = now;
+  if (running && owed >= 1) {
     try {
-      const n = turbo ? 4 : 1;
+      const n = Math.floor(owed) * (turbo ? 4 : 1);
+      owed -= Math.floor(owed);
       for (let k = 0; k < n && !m.exited; k++) { m.vblank(); m.runSlice(INSTR_PER_FRAME); }
     } catch (e) {
       running = false;

@@ -39,6 +39,9 @@ m.log = (s) => console.log(`[${m.frame}] ${s}`);
 m.trace = !!process.env.TRACE;
 m.onSave = (n, d) => { console.log(`GESPEICHERT ${n}: ${d.length} Byte, ${new TextDecoder("latin1").decode(d).split("\n").length - 1} Zeilen`); writeFileSync("build/save_" + n.replace(/\//g, "_"), d); };
 if (process.env.RING) { m.pcRing = new Uint32Array(4096); m.breakOnText = process.env.RING; }
+const cyclog: string[] = [];
+if (process.env.CIALOG) { m.ciaLog = new Map(); process.on('exit', () => console.log([...m.ciaLog!].map(([k, v]) => k.toString(16) + ':' + v).join(' '))); }
+process.on('exit', () => { if (process.env.CYCLOG) require('fs').writeFileSync('build/cyc.txt', cyclog.join('\n')); });
 if (process.env.WR) { const [lo, hi] = process.env.WR.split('-').map(x => parseInt(x, 16)); m.wlo = lo; m.whi = hi; }
 if (process.env.CODE) { m.pcRing = new Uint32Array(4096); const [lo, hi] = process.env.CODE.split("-").map(x => parseInt(x, 16)); m.codeLo = lo; m.codeHi = hi; }
 if (process.env.BREAK) { m.pcRing = new Uint32Array(4096); m.breakPC = parseInt(process.env.BREAK, 16); }
@@ -70,7 +73,7 @@ try {
       else if (e.x !== -1) m.input.push(e);
     }
     m.vblank();
-    const c0 = m.cpu.cycles; m.runSlice(Number(process.env.BUDGET ?? 400000)); totalInstr += (m.cpu.cycles - c0) / 4;
+    const c0 = m.cpu.cycles; const t0 = m.time(); m.runSlice(Number(process.env.BUDGET ?? 400000), f >= Number(process.env.CYCFROM ?? 0) ? Number(process.env.CYCLES ?? Infinity) : Infinity); if (process.env.CYCLOG) cyclog.push(`${f} ${m.time() - t0}`); totalInstr += (m.cpu.cycles - c0) / 4;
     lastPC = m.cpu.pc;
     if (process.env.WATCH2 && f >= 140 && f <= 200 && f % 3 === 0) {
       const v = (o: number) => (m.r16(0x1fd02 + o) << 16) >> 16;
