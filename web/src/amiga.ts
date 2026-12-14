@@ -57,7 +57,7 @@ export type Handler = (m: Amiga) => number | void | "block";
 
 interface Lib { name: string; index: number; base: number; fns: Map<number, Handler>; }
 
-interface FileHandle { name: string; data: Uint8Array; pos: number; write: boolean; chunks?: number[]; }
+interface FileHandle { name: string; data: Uint8Array; len: number; pos: number; dirty: boolean; }
 
 // IDCMP classes
 const MOUSEBUTTONS = 0x8, MOUSEMOVE = 0x10, RAWKEY = 0x400, VANILLAKEY = 0x200000, INTUITICKS = 0x400000;
@@ -416,15 +416,20 @@ export class Amiga implements Bus {
   }
   normPathRoot(name: string) { const c = this.cwd; this.cwd = ""; const r = this.normPath(name); this.cwd = c; return r; }
   isDir(path: string) { return path === "" || [...this.files.keys()].some(k => k.startsWith(path + "/")); }
-  openHandle(name: string, write: boolean): number {
+  /** mode: 1005 MODE_OLDFILE (must exist), 1006 MODE_NEWFILE (create/truncate), 1004 MODE_READWRITE */
+  openHandle(name: string, mode: number | boolean): number {
+    const m = mode === true ? 1006 : mode === false ? 1005 : mode;
+    const write = m === 1006;
     let key = this.normPath(name);
     if (!write && !this.files.has(key) && /\.bmap$/i.test(key)) { const alt = "b/" + key.split("/").pop(); if (this.files.has(alt)) key = alt; }
     if (!write && !this.files.has(key)) { const alt = this.normPathRoot(name); if (this.files.has(alt)) key = alt; }
+    if (key === "" || this.isDir(key)) { this.ioErr = 212; return 0; } // object wrong type
     let data = this.files.get(key);
-    if (!write && !data) { this.ioErr = 205; return 0; }
-    if (write) data = new Uint8Array(0);
+    if (m === 1005 && !data) { this.ioErr = 205; return 0; }
+    const created = !data || write;
+    if (created) data = new Uint8Array(0);
     const fhs = this.alloc(0x2c);
-    this.handles.set(fhs, { name: key, data: data!, pos: 0, write, chunks: write ? [] : undefined });
+    this.handles.set(fhs, { name: key, data: data!.slice(), len: data!.length, pos: 0, dirty: created });
     return fhs >>> 2;
   }
 
@@ -595,17 +600,17 @@ export class Amiga implements Bus {
       30: (m) => {                                  // Open(name, mode)
         const name = m.str(m.cpu.d[1]);
         const mode = m.cpu.d[2];
-        const h = m.openHandle(name, mode === 1006);
+        const h = m.openHandle(name, mode);
         m.log(`Open "${name}" ${mode} → ${h ? "ok" : "fehlt"}`);
         return h;
       },
       36: (m) => {                                  // Close
         const a = m.cpu.d[1] << 2;
         const h = m.handles.get(a);
-        if (h && h.write) {
-          const data = new Uint8Array(h.chunks!);
+        if (h && h.dirty) {
+          const data = h.data.slice(0, h.len);
           m.files.set(h.name, data);
-          m.onSave?.(h.name, data);
+          if (data.length) m.onSave?.(h.name, data);
         }
         m.handles.delete(a);
         return 1;
@@ -613,7 +618,7 @@ export class Amiga implements Bus {
       42: (m) => {                                  // Read
         const h = m.handles.get(m.cpu.d[1] << 2);
         if (!h) return -1;
-        const n = Math.max(0, Math.min(m.cpu.d[3], h.data.length - h.pos));
+        const n = Math.max(0, Math.min(m.cpu.d[3], h.len - h.pos));
         m.mem.set(h.data.subarray(h.pos, h.pos + n), m.cpu.d[2]);
         h.pos += n;
         return n;
@@ -626,7 +631,12 @@ export class Amiga implements Bus {
           m.log("Write: " + new TextDecoder("latin1").decode(m.mem.subarray(m.cpu.d[2], m.cpu.d[2] + n)));
           return n;
         }
-        for (let i = 0; i < n; i++) h.chunks!.push(m.mem[m.cpu.d[2] + i]);
+        if (h.pos + n > h.data.length) {
+          const grown = new Uint8Array(Math.max(h.pos + n, h.data.length * 2, 1024));
+          grown.set(h.data.subarray(0, h.len)); h.data = grown;
+        }
+        h.data.set(m.mem.subarray(m.cpu.d[2], m.cpu.d[2] + n), h.pos);
+        h.pos += n; h.len = Math.max(h.len, h.pos); h.dirty = true;
         return n;
       },
       54: () => 0, 60: () => 0,                     // Input, Output
@@ -635,7 +645,8 @@ export class Amiga implements Bus {
         if (!h) return -1;
         const old = h.pos;
         const off = m.cpu.d[2] | 0, mode = m.cpu.d[3] | 0;
-        if (mode === -1) h.pos = off; else if (mode === 0) h.pos += off; else h.pos = h.data.length + off;
+        if (mode === -1) h.pos = off; else if (mode === 0) h.pos += off; else h.pos = h.len + off;
+        h.pos = Math.max(0, Math.min(h.pos, h.len));
         return old;
       },
       72: (m) => { m.files.delete(m.normPath(m.str(m.cpu.d[1]))); return 1; }, // DeleteFile
