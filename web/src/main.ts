@@ -1,18 +1,28 @@
 // Browser front end: canvas, input, save games, main loop.
 import { Amiga } from "./amiga";
 import { CPUError } from "./m68k";
-import { DISK, OLD_SAVES } from "./disk-data";
+import { DISK, OLD_SAVES, GAME } from "./disk-data";
 
-const SAVE_PREFIX = "vermeer-save:";
+const SAVE_PREFIX = GAME.savePrefix;
 const INSTR_PER_FRAME = 150_000;
 
 const canvas = document.getElementById("screen") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
 const status = document.getElementById("status")!;
-const W = 640, H = 204;
-canvas.width = W; canvas.height = H * 2;
-const img = ctx.createImageData(W, H);
-const big = ctx.createImageData(W, H * 2);
+// The canvas is always 640 wide; each Amiga row is drawn twice. Low-resolution screens
+// (320 pixels) are stretched to that width, so their pixels come out square as well.
+const OUT_W = 640;
+let W = 640, H = 204;
+let img = ctx.createImageData(W, H);
+let big = ctx.createImageData(OUT_W, H * 2);
+function fitCanvas() {
+  const w = Math.max(1, m.width), h = Math.max(1, m.height);
+  if (w === W && h === H && canvas.width === OUT_W) return;
+  W = w; H = h;
+  canvas.width = OUT_W; canvas.height = H * 2;
+  img = ctx.createImageData(W, H);
+  big = ctx.createImageData(OUT_W, H * 2);
+}
 
 function b64(s: string): Uint8Array {
   const bin = atob(s); const out = new Uint8Array(bin.length);
@@ -34,14 +44,14 @@ function boot() {
     if (k.startsWith(SAVE_PREFIX)) m.files.set(k.slice(SAVE_PREFIX.length), b64(localStorage.getItem(k)!));
   }
   m.onSave = (name, data) => {
-    if (name.includes("/") || name === "daten.vam") return;
+    if (name.includes("/") || (name in DISK && !OLD_SAVES.includes(name))) return; // game files, not save games
     let s = ""; for (const b of data) s += String.fromCharCode(b);
     try { localStorage.setItem(SAVE_PREFIX + name, btoa(s)); } catch { /* voll oder gesperrt */ }
     showSaves();
     flash(`Spielstand „${name.toUpperCase()}“ gespeichert`);
   };
   m.onSound = playSound;
-  m.boot("vermeer");
+  m.boot(GAME.exe);
   running = true;
 }
 
@@ -90,12 +100,15 @@ function frame(now: number) {
       console.error(e);
     }
     if (m.exited) { running = false; status.textContent = "Das Spiel wurde beendet. Neu laden, um noch einmal zu spielen."; }
+    fitCanvas();
     m.render(img.data, W);
-    // double the rows: hires pixels are twice as tall as wide
+    // double the rows (hires pixels are twice as tall as wide), stretch low resolution
     const src = new Uint32Array(img.data.buffer), dst = new Uint32Array(big.data.buffer);
+    const row = new Uint32Array(OUT_W);
     for (let y = 0; y < H; y++) {
-      const row = src.subarray(y * W, (y + 1) * W);
-      dst.set(row, y * 2 * W); dst.set(row, (y * 2 + 1) * W);
+      if (W === OUT_W) row.set(src.subarray(y * W, (y + 1) * W));
+      else for (let x = 0; x < OUT_W; x++) row[x] = src[y * W + Math.floor(x * W / OUT_W)];
+      dst.set(row, y * 2 * OUT_W); dst.set(row, (y * 2 + 1) * OUT_W);
     }
     ctx.putImageData(big, 0, 0);
   }
@@ -171,7 +184,7 @@ function showSaves() {
     }
   };
   add("Eigene Spielstände (im Browser gespeichert)", names, true);
-  add("Alte Spielstände von 1989–1995 – bei „Altes Spiel weiter?“ JA wählen und den Namen eingeben", builtin, false);
+  add(GAME.oldText, builtin, false);
 }
 
 document.getElementById("import")!.addEventListener("change", async (e) => {
