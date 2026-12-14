@@ -40,9 +40,37 @@ function boot() {
     showSaves();
     flash(`Spielstand „${name.toUpperCase()}“ gespeichert`);
   };
+  m.onSound = playSound;
   m.boot("vermeer");
   running = true;
 }
+
+// ------------------------------------------------------------ sound (audio.device → WebAudio)
+let actx: AudioContext | null = null;
+let soundOn = true;
+const chanEnd = [0, 0, 0, 0];
+function audioCtx(): AudioContext | null {
+  if (!actx) { try { actx = new AudioContext(); } catch { return null; } }
+  return actx;
+}
+function playSound(samples: Int8Array, period: number, volume: number, cycles: number, unit: number) {
+  if (!soundOn || turbo) return;
+  const ac = audioCtx(); if (!ac || ac.state !== "running") return;
+  const rate = 3546895 / period, outRate = ac.sampleRate;
+  const total = Math.min(samples.length * cycles, rate * 4) ; // at most 4 s
+  const n = Math.max(1, Math.round(total * outRate / rate));
+  const buf = ac.createBuffer(1, n, outRate), out = buf.getChannelData(0);
+  const g = Math.min(64, volume) / 64 / 128 * 0.5;
+  for (let i = 0; i < n; i++) out[i] = samples[Math.floor(i * rate / outRate) % samples.length] * g;
+  const ch = Math.max(0, [1, 2, 4, 8].findIndex(b => unit & b));
+  const src = ac.createBufferSource(); src.buffer = buf; src.connect(ac.destination);
+  const t = Math.max(ac.currentTime + 0.02, chanEnd[ch]);
+  chanEnd[ch] = t + n / outRate;
+  src.start(t);
+}
+function wakeAudio() { const ac = audioCtx(); if (ac && ac.state === "suspended") ac.resume().catch(() => {}); }
+window.addEventListener("pointerdown", wakeAudio);
+window.addEventListener("keydown", wakeAudio);
 
 function frame() {
   if (running) {
@@ -151,6 +179,9 @@ document.getElementById("import")!.addEventListener("change", async (e) => {
 document.getElementById("restart")!.addEventListener("click", () => { boot(); status.textContent = ""; });
 const turboBtn = document.getElementById("turbo") as HTMLButtonElement;
 turboBtn.addEventListener("click", () => { turbo = !turbo; turboBtn.textContent = turbo ? "Normale Geschwindigkeit" : "Schneller"; });
+
+const soundBtn = document.getElementById("sound") as HTMLButtonElement | null;
+soundBtn?.addEventListener("click", () => { soundOn = !soundOn; soundBtn.textContent = soundOn ? "Ton aus" : "Ton an"; });
 
 let flashTimer = 0;
 function flash(s: string) { status.textContent = s; clearTimeout(flashTimer); flashTimer = window.setTimeout(() => { if (running) status.textContent = ""; }, 4000); }

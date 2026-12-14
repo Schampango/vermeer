@@ -39,6 +39,8 @@ m.log = (s) => console.log(`[${m.frame}] ${s}`);
 m.trace = !!process.env.TRACE;
 m.onSave = (n, d) => { console.log(`GESPEICHERT ${n}: ${d.length} Byte, ${new TextDecoder("latin1").decode(d).split("\n").length - 1} Zeilen`); writeFileSync("build/save_" + n.replace(/\//g, "_"), d); };
 if (process.env.RING) { m.pcRing = new Uint32Array(4096); m.breakOnText = process.env.RING; }
+if (process.env.WR) { const [lo, hi] = process.env.WR.split('-').map(x => parseInt(x, 16)); m.wlo = lo; m.whi = hi; }
+if (process.env.CODE) { m.pcRing = new Uint32Array(4096); const [lo, hi] = process.env.CODE.split("-").map(x => parseInt(x, 16)); m.codeLo = lo; m.codeHi = hi; }
 if (process.env.BREAK) { m.pcRing = new Uint32Array(4096); m.breakPC = parseInt(process.env.BREAK, 16); }
 loadDir(m, diskDir);
 if (process.env.PRELOAD) { const [path, name] = process.env.PRELOAD.split(":"); m.files.set(name, new Uint8Array(readFileSync(path))); }

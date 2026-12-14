@@ -77,10 +77,11 @@ export class Amiga implements Bus {
   ringPos = 0;
   breakOnText: string | null = null;
   breakPC = -1;
+  codeLo = 0; codeHi = 0;
 
   // memory allocator
   private heapTop = 0x10000;
-  private allocs = new Map<number, number>();
+  allocs = new Map<number, number>();
   private free: [number, number][] = [];
 
   // files
@@ -130,9 +131,11 @@ export class Amiga implements Bus {
     if (a + 3 < MEM_SIZE) return ((this.mem[a] << 24) | (this.mem[a + 1] << 16) | (this.mem[a + 2] << 8) | this.mem[a + 3]) >>> 0;
     return ((this.read16(a) << 16) | this.read16(a + 2)) >>> 0;
   }
-  write8(a: number, v: number) { a >>>= 0; if (a < MEM_SIZE) this.mem[a] = v; }
-  write16(a: number, v: number) { a >>>= 0; if (a + 1 < MEM_SIZE) { this.mem[a] = v >> 8; this.mem[a + 1] = v; } }
-  write32(a: number, v: number) {
+  wlo = -1; whi = -1;
+  private wchk(a: number, n: number, v: number) { if (a + n > this.wlo && a < this.whi) console.log(`[${this.frame}] W${n} ${a.toString(16)}=${(v>>>0).toString(16)} pc=${this.cpu.lastPC.toString(16)}`); }
+  write8(a: number, v: number) { a >>>= 0; if (this.whi > 0) this.wchk(a, 1, v); if (a < MEM_SIZE) this.mem[a] = v; }
+  write16(a: number, v: number) { a >>>= 0; if (this.whi > 0) this.wchk(a, 2, v); if (a + 1 < MEM_SIZE) { this.mem[a] = v >> 8; this.mem[a + 1] = v; } }
+  write32(a: number, v: number) { if (this.whi > 0) this.wchk(a >>> 0, 4, v);
     a >>>= 0;
     if (a + 3 < MEM_SIZE) { this.mem[a] = v >>> 24; this.mem[a + 1] = v >>> 16; this.mem[a + 2] = v >>> 8; this.mem[a + 3] = v; }
   }
@@ -170,6 +173,7 @@ export class Amiga implements Bus {
       const [a, s] = this.free[i];
       if (s >= size) {
         if (s === size) this.free.splice(i, 1); else this.free[i] = [a + size, s - size];
+        if (this.whi > 0 && a < this.whi && a + size > this.wlo) console.log(`[${this.frame}] alloc ${a.toString(16)}+${size.toString(16)} pc=${this.cpu.lastPC.toString(16)}`);
         this.allocs.set(a, size);
         if (clear) this.mem.fill(0, a, a + size);
         return a;
@@ -186,6 +190,7 @@ export class Amiga implements Bus {
     const s = this.allocs.get(a);
     if (s === undefined) return;
     this.allocs.delete(a);
+    if (this.whi > 0 && a < this.whi && a + s > this.wlo) console.log(`[${this.frame}] free ${a.toString(16)}+${s.toString(16)} pc=${this.cpu.lastPC.toString(16)}`);
     this.free.push([a, s]);
   }
   availMem() { return MEM_SIZE - this.heapTop + this.free.reduce((t, f) => t + f[1], 0); }
@@ -224,7 +229,7 @@ export class Amiga implements Bus {
     }
     if (this.trace) {
       const nm = LVO[lib.name.replace(".library", "")]?.[lvo]?.[0] ?? "?";
-      this.log(`${lib.name} ${nm} d0=${cpu.d[0].toString(16)} d1=${cpu.d[1].toString(16)} a0=${cpu.a[0].toString(16)} a1=${cpu.a[1].toString(16)}`);
+      this.log(`${lib.name} ${nm} d0=${cpu.d[0].toString(16)} d1=${cpu.d[1].toString(16)} a0=${cpu.a[0].toString(16)} a1=${cpu.a[1].toString(16)} ret=${this.r32(cpu.a[7]).toString(16)}`);
     }
     const r = f(this);
     if (r === "block") {
@@ -243,6 +248,7 @@ export class Amiga implements Bus {
     this.setupGraphics();
     this.setupIntuition();
     this.setupConsole();
+    this.setupDevices();
     this.makeWorkbench();
 
     // Process with CLI
@@ -307,7 +313,7 @@ export class Amiga implements Bus {
     if (this.pcRing) {
       const ring = this.pcRing;
       while (i < maxInstr && !this.yieldRequested && !this.exited) {
-        if (cpu.pc === this.breakPC) throw new CPUError("Haltepunkt", cpu.pc);
+        if (cpu.pc === this.breakPC || (this.codeHi && (cpu.pc < this.codeLo || cpu.pc > this.codeHi) && this.read16(cpu.pc) >> 12 !== 0xa && (cpu.pc < this.irqStub || cpu.pc > this.irqStub + 16))) throw new CPUError("Haltepunkt", cpu.pc);
         ring[this.ringPos++ & 4095] = cpu.pc;
         cpu.step();
         i++;
@@ -322,18 +328,20 @@ export class Amiga implements Bus {
   }
 
   intServers: number[] = [];
-  private irqStub = 0;
+  irqStub = 0;
   private nestedDone = false;
 
   vblank() {
     this.frame++;
     this.processInput();
+    this.finishAudio();
     for (const node of this.intServers) this.callNested(this.r32(node + 18), this.r32(node + 14));
     this.runSoftInts();
   }
 
   /** Call 68000 code like an interrupt server and return to the interrupted program. */
   private callNested(code: number, data: number) {
+    if (this.trace) this.log(`callNested code=${code.toString(16)} data=${data.toString(16)} soft=${this.pendingSoft.map(p=>p.toString(16))} srv=${this.intServers.map(p=>p.toString(16))}`);
     const c = this.cpu;
     if (!this.irqStub) {
       const lib = this.addLib("irq", 1, 0, { 6: (m) => { m.nestedDone = true; return "block"; } });
@@ -462,7 +470,12 @@ export class Amiga implements Bus {
       354: () => {}, 360: () => {},                 // AddPort, RemPort
       366: (m) => { m.deliver(m.cpu.a[0], m.cpu.a[1]); }, // PutMsg
       372: (m) => m.getMsg(m.cpu.a[0]),             // GetMsg
-      378: (m) => { m.freeMem(m.cpu.a[1]); },       // ReplyMsg
+      378: (m) => {                                 // ReplyMsg
+        const msg = m.cpu.a[1], rp = m.r32(msg + 14);
+        if (m.allocs.has(msg) && !rp) { m.freeMem(msg); return; } // our own IDCMP messages
+        m.mem[msg + 8] = 7; // NT_REPLYMSG
+        if (rp && m.mem[rp + 8] === 4) m.deliver(rp, msg);
+      },
       384: (m) => {                                 // WaitPort
         const msg = m.peekMsg(m.cpu.a[0]);
         return msg ? msg : "block";
@@ -475,13 +488,33 @@ export class Amiga implements Bus {
         const name = m.str(m.cpu.a[0]);
         const io = m.cpu.a[1];
         const dev = m.libByName.get(name.toLowerCase());
-        if (dev) { m.w32(io + 20, dev.base); m.mem[io + 31] = 0; return 0; }
+        if (dev) {
+          m.w32(io + 20, dev.base); m.mem[io + 31] = 0;
+          if (name.toLowerCase() === "audio.device") m.audioAllocate(io);
+          return 0;
+        }
         m.log(`OpenDevice ${name} (nicht verfügbar)`);
         m.mem[io + 31] = 0xff; // io_Error
         return 0xff;
       },
       450: () => {},                                // CloseDevice
-      456: () => 0, 462: () => {}, 468: () => 1, 474: () => 0, 480: () => {},
+      456: (m) => { const io = m.cpu.a[1]; m.mem[io + 30] |= 1; m.performIO(io, true); return m.mem[io + 31] << 24 >> 24; }, // DoIO
+      462: (m) => { const io = m.cpu.a[1]; m.mem[io + 30] &= ~1; if (m.performIO(io)) m.replyIO(io); },   // SendIO
+      468: (m) => m.ioDone.has(m.cpu.a[1]) ? m.cpu.a[1] : 0,                                         // CheckIO
+      474: (m) => {                                                                                  // WaitIO
+        const io = m.cpu.a[1];
+        if (m.audioPending.some(p => p.io === io)) { m.audioPending = m.audioPending.filter(p => p.io !== io); m.ioDone.add(io); }
+        const port = m.r32(io + 14);
+        const q = m.portMsgs.get(port);
+        if (q) { const i = q.indexOf(io); if (i >= 0) q.splice(i, 1); }
+        m.ioDone.delete(io);
+        return m.mem[io + 31] << 24 >> 24;
+      },
+      480: (m) => {                                                                                  // AbortIO
+        const io = m.cpu.a[1];
+        if (m.audioPending.some(p => p.io === io)) { m.audioPending = m.audioPending.filter(p => p.io !== io); m.mem[io + 31] = 0xfe; m.ioDone.add(io); m.replyIO(io); }
+        return 0;
+      },
       498: () => 0,                                 // OpenResource
       522: (m) => { m.rawDoFmt(); },                // RawDoFmt
       534: () => 1,                                 // TypeOfMem
@@ -548,6 +581,7 @@ export class Amiga implements Bus {
     while (this.pendingSoft.length && guard++ < 8) {
       const port = this.pendingSoft.shift()!;
       const intr = this.r32(port + 16);
+      if (this.trace) this.log(`softint port=${port.toString(16)} intr=${intr.toString(16)} flags=${this.mem[port+14]}`);
       if (!intr) continue;
       // the handler may take only one message per call: repeat while messages are left
       for (let k = 0; k < 16; k++) {
@@ -732,7 +766,11 @@ export class Amiga implements Bus {
         const c = m.cpu;
         m.palette[c.d[0] & 31] = ((c.d[1] & 15) << 8) | ((c.d[2] & 15) << 4) | (c.d[3] & 15);
       },
-      300: (m) => { const c = m.cpu; m.mem.fill(0, c.a[1], c.a[1] + c.d[0]); }, // BltClear
+      300: (m) => { // BltClear(mem, count, flags): flags bit 1 → count = rows<<16 | bytesPerRow
+        const c = m.cpu;
+        const n = (c.d[1] & 2) ? (c.d[0] >>> 16) * (c.d[0] & 0xffff) : c.d[0];
+        m.mem.fill(0, c.a[1], Math.min(c.a[1] + n, MEM_SIZE));
+      },
       306: (m) => { const c = m.cpu; m.rectFill(c.a[1], W(c.d[0]), W(c.d[1]), W(c.d[2]), W(c.d[3])); }, // RectFill
       318: (m) => m.readPixel(m.cpu.a[1], W(m.cpu.d[0]), W(m.cpu.d[1])), // ReadPixel
       324: (m) => { const rp = m.cpu.a[1]; m.plot(rp, W(m.cpu.d[0]), W(m.cpu.d[1]), m.mem[rp + RP.FgPen]); return 0; }, // WritePixel
@@ -967,6 +1005,92 @@ export class Amiga implements Bus {
     const sbm = srcIsBitmap ? src : this.rpBitmap(src);
     const sox = srcIsBitmap ? 0 : this.rpOffX(src), soy = srcIsBitmap ? 0 : this.rpOffY(src);
     this.bltBitMap(sbm, sx + sox, sy + soy, this.rpBitmap(drp), dx + this.rpOffX(drp), dy + this.rpOffY(drp), w, h, mt);
+  }
+
+  // ------------------------------------------------------------ audio.device, narrator.device, translator.library
+  ioDone = new Set<number>();
+  onSound: ((samples: Int8Array, period: number, volume: number, cycles: number, unit: number) => void) | null = null;
+  onSpeak: ((text: string) => void) | null = null;
+  private lastTranslated = "";
+
+  /** ADCMD_ALLOCATE during OpenDevice: take the first requested channel combination. */
+  audioAllocate(io: number) {
+    const data = this.r32(io + 34), len = this.r32(io + 38);
+    const combo = len > 0 && data ? this.mem[data] : 15;
+    this.w32(io + 24, combo || 1);
+    this.w16(io + 32, 1); // ioa_AllocKey
+  }
+
+  /** Audio writes finish after their playing time (in frames); the reply comes then. */
+  audioPending: { io: number; due: number }[] = [];
+
+  /** Execute an IO request. Returns false when it completes later (audio CMD_WRITE). */
+  performIO(io: number, quick = false): boolean {
+    const dev = this.r32(io + 20);
+    const lib = this.libs.find(l => l.base === dev);
+    const cmd = this.r16(io + 28);
+    this.mem[io + 31] = 0;
+    this.ioDone.delete(io);
+    if (lib?.name === "audio.device") {
+      if (cmd === 0x20) this.audioAllocate(io);          // ADCMD_ALLOCATE
+      if (cmd === 3) {                                  // CMD_WRITE
+        const data = this.r32(io + 34), len = this.r32(io + 38);
+        const period = this.r16(io + 42), vol = this.r16(io + 44), cycles = this.r16(io + 46) || 1;
+        if (data && len && period) {
+          const samples = new Int8Array(this.mem.slice(data, data + Math.min(len, 131072)).buffer);
+          this.onSound?.(samples, period, vol, cycles, this.r32(io + 24));
+          const seconds = len * cycles * period / 3546895;
+          if (!quick) {
+            this.audioPending.push({ io, due: this.frame + Math.max(1, Math.round(seconds * 50)) });
+            return false;
+          }
+        }
+      }
+      if (cmd === 0x21 || cmd === 5) {                  // ADCMD_FREE / CMD_FLUSH: finish what is queued
+        for (const p of this.audioPending) p.due = 0;
+      }
+    } else if (lib?.name === "narrator.device") {
+      if (cmd === 3 && this.lastTranslated) { this.onSpeak?.(this.lastTranslated); this.lastTranslated = ""; }
+    }
+    this.ioDone.add(io);
+    return true;
+  }
+
+  /** Called every frame: reply audio requests whose sound has finished. */
+  private finishAudio() {
+    if (!this.audioPending.length) return;
+    const due = this.audioPending.filter(p => p.due <= this.frame);
+    if (!due.length) return;
+    this.audioPending = this.audioPending.filter(p => p.due > this.frame);
+    for (const p of due) { this.ioDone.add(p.io); this.replyIO(p.io); }
+  }
+
+  /** Reply a finished request to its reply port, unless it was a quick IO. */
+  replyIO(io: number) {
+    if (this.mem[io + 30] & 1) return;
+    const port = this.r32(io + 14);
+    if (port) this.deliver(port, io);
+  }
+
+  private setupDevices() {
+    const beginIO: Handler = (m) => { const io = m.cpu.a[1]; if (m.performIO(io)) m.replyIO(io); };
+    const abortIO: Handler = (m) => {
+      const io = m.cpu.a[1];
+      if (m.audioPending.some(p => p.io === io)) { m.audioPending = m.audioPending.filter(p => p.io !== io); m.mem[io + 31] = 0xfe; m.ioDone.add(io); m.replyIO(io); }
+      return 0;
+    };
+    this.addLib("audio.device", 8, 0x40, { 30: beginIO, 36: abortIO });
+    this.addLib("narrator.device", 8, 0x40, { 30: beginIO, 36: abortIO });
+    this.addLib("translator.library", 6, 0x30, {
+      30: (m) => {                                  // Translate(in, inlen, out, outlen)
+        const c = m.cpu;
+        const text = new TextDecoder("latin1").decode(m.mem.subarray(c.a[0], c.a[0] + c.d[0]));
+        m.lastTranslated = text;
+        const out = text.toUpperCase().slice(0, Math.max(0, c.d[1] - 1));
+        m.putStr(c.a[1], out);
+        return 0;
+      },
+    });
   }
 
   // ------------------------------------------------------------ console.device (nur RawKeyConvert)
