@@ -197,6 +197,7 @@ export class Amiga implements Bus {
     const a = this.heapTop;
     if (a + size > MEM_SIZE - 0x1000) return 0;
     this.heapTop += size;
+    if (this.whi > 0 && a < this.whi && a + size > this.wlo) console.log(`[${this.frame}] alloc(top) ${a.toString(16)}+${size.toString(16)} pc=${this.cpu.lastPC.toString(16)}`);
     this.allocs.set(a, size);
     if (clear) this.mem.fill(0, a, a + size);
     return a;
@@ -267,6 +268,7 @@ export class Amiga implements Bus {
     this.setupConsole();
     this.setupDevices();
     this.makeWorkbench();
+    const sc = this.files.get("devs/system-configuration"); if (sc) this.prefs.set(sc.subarray(0, 232));
 
     // Process with CLI
     const task = this.alloc(0x100);
@@ -770,10 +772,10 @@ export class Amiga implements Bus {
   private setupGraphics() {
     const RP = Amiga.RP;
     const g = this.addLib("graphics.library", 110, 0x200, {
-      54: (m) => m.cpu.d[0] * 8,                    // TextLength
+      54: (m) => m.textLength(m.cpu.a[1], m.cpu.a[0], m.cpu.d[0]), // TextLength
       60: (m) => { m.hleCost += 600 + 400 * m.cpu.d[0]; m.text(m.cpu.a[1], m.cpu.a[0], m.cpu.d[0]); }, // Text
-      66: () => 0,                                  // SetFont
-      72: (m) => m.fontStruct,                      // OpenFont
+      66: (m) => { m.setFont(m.cpu.a[1], m.cpu.a[0]); return 0; }, // SetFont
+      72: (m) => m.openFont(m.cpu.a[0], false),     // OpenFont
       78: () => {},                                 // CloseFont
       84: () => 0, 90: () => 0,                     // Ask/SetSoftStyle
       192: (m) => {                                 // LoadRGB4(vp, colors, count)
@@ -798,7 +800,8 @@ export class Amiga implements Bus {
       },
       300: (m) => { // BltClear(mem, count, flags): flags bit 1 → count = rows<<16 | bytesPerRow
         const c = m.cpu;
-        const n = (c.d[1] & 2) ? (c.d[0] >>> 16) * (c.d[0] & 0xffff) : c.d[0];
+        // like the blitter's BLTSIZE: 6 bits of words per row, 10 bits of rows (BASIC passes junk above)
+        const n = (c.d[1] & 2) ? (((c.d[0] >>> 16) & 0x3ff) || 1024) * ((((c.d[0] >> 1) & 0x3f) || 64) * 2) : c.d[0];
         m.mem.fill(0, c.a[1], Math.min(c.a[1] + n, MEM_SIZE));
       },
       306: (m) => { const c = m.cpu; m.hleCost += m.blitCost(W(c.d[2]) - W(c.d[0]) + 1, W(c.d[3]) - W(c.d[1]) + 1, 4); m.rectFill(c.a[1], W(c.d[0]), W(c.d[1]), W(c.d[2]), W(c.d[3])); }, // RectFill
@@ -841,6 +844,95 @@ export class Amiga implements Bus {
     void g;
   }
   fontStruct = 0;
+  /** Preferences (devs/system-configuration if present). */
+  prefs = new Uint8Array(232);
+  private diskFonts = new Map<string, number>();
+
+  /** OpenFont/OpenDiskFont: topaz is built in, other fonts come from FONTS:<name>.font. */
+  openFont(ta: number, disk: boolean): number {
+    const name = this.str(this.r32(ta)).toLowerCase(), ysize = this.r16(ta + 4);
+    if (name.startsWith("topaz")) return this.fontStruct;
+    const key = `${name}/${ysize}`;
+    if (this.diskFonts.has(key)) return this.diskFonts.get(key)!;
+    if (!disk) return 0;
+    const fch = this.files.get("fonts/" + name);
+    if (!fch || fch.length < 4) { this.log(`OpenDiskFont ${name}: nicht gefunden`); return 0; }
+    const n = (fch[2] << 8) | fch[3];
+    let file = "", best = -1;
+    for (let i = 0; i < n; i++) {
+      const e = 4 + i * 260;
+      const fn = new TextDecoder("latin1").decode(fch.subarray(e, e + 256)).split("\0")[0];
+      const ys = (fch[e + 256] << 8) | fch[e + 257];
+      if (best < 0 || Math.abs(ys - ysize) < Math.abs(best - ysize)) { best = ys; file = fn; }
+    }
+    const data = this.files.get("fonts/" + file.toLowerCase());
+    if (!data) { this.log(`OpenDiskFont ${file}: Datei fehlt`); return 0; }
+    const seg = this.loadSeg(data);
+    const tf = seg + 4 + 0x36; // moveq #0,d0; rts; DiskFontHeader; then the TextFont
+    this.diskFonts.set(key, tf);
+    this.log(`OpenDiskFont ${name} ${ysize} → ${file} tf=${tf.toString(16)} y=${this.r16(tf + 20)} x=${this.r16(tf + 24)}`);
+    return tf;
+  }
+
+  /** Minimal LoadSeg: CODE/DATA/BSS hunks with RELOC32. Returns the start of the first hunk. */
+  loadSeg(d: Uint8Array): number {
+    const L = (o: number) => ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0;
+    let o = 4;
+    while (L(o)) o += 4 + L(o) * 4; // resident library names
+    o += 4;
+    const count = L(o), first = L(o + 4), last = L(o + 8); o += 12;
+    const n = last - first + 1;
+    const addrs: number[] = [];
+    for (let i = 0; i < n; i++) { addrs.push(this.alloc((L(o) & 0x3fffffff) * 4 + 8) + 8); o += 4; }
+    void count;
+    let h = 0;
+    while (o < d.length && h < n) {
+      const t = L(o) & 0x3fffffff; o += 4;
+      if (t === 0x3e9 || t === 0x3ea) { const len = L(o) * 4; o += 4; this.mem.set(d.subarray(o, o + len), addrs[h]); o += len; }
+      else if (t === 0x3eb) { o += 4; }
+      else if (t === 0x3ec) {
+        for (;;) {
+          const cnt = L(o); o += 4; if (!cnt) break;
+          const target = addrs[L(o)]; o += 4;
+          for (let k = 0; k < cnt; k++) { const at = addrs[h] + L(o); o += 4; this.w32(at, (this.r32(at) + target) >>> 0); }
+        }
+      }
+      else if (t === 0x3f0) { for (;;) { const cnt = L(o); o += 4; if (!cnt) break; o += cnt * 4 + 4; } } // HUNK_SYMBOL
+      else if (t === 0x3f1) { o += 4 + L(o) * 4; } // HUNK_DEBUG
+      else if (t === 0x3f2) { h++; }
+      else break;
+    }
+    return addrs[0];
+  }
+
+  setFont(rp: number, font: number) {
+    if (!rp || !font) return;
+    const RP = Amiga.RP;
+    this.w32(rp + RP.Font, font);
+    this.w16(rp + RP.TxHeight, this.r16(font + 20));
+    this.w16(rp + RP.TxWidth, this.r16(font + 24));
+    this.w16(rp + RP.TxBaseline, this.r16(font + 26));
+  }
+
+  /** Width of one character in a disk font (spacing + kerning). */
+  private glyph(font: number, ch: number) {
+    const lo = this.mem[font + 32], hi = this.mem[font + 33];
+    const i = (ch < lo || ch > hi) ? hi - lo + 1 : ch - lo;
+    const loc = this.r32(this.r32(font + 40) + i * 4);
+    const space = this.r32(font + 44), kern = this.r32(font + 48);
+    const prop = (this.mem[font + 23] & 0x20) && space;
+    const adv = prop ? (this.r16(space + i * 2) << 16) >> 16 : this.r16(font + 24);
+    const k = kern ? (this.r16(kern + i * 2) << 16) >> 16 : 0;
+    return { off: loc >>> 16, w: loc & 0xffff, adv, k };
+  }
+
+  textLength(rp: number, str: number, len: number) {
+    const font = this.r32(rp + Amiga.RP.Font);
+    if (!font || font === this.fontStruct) return len * 8;
+    let w = 0;
+    for (let i = 0; i < len; i++) { const g = this.glyph(font, this.mem[str + i]); w += g.adv + g.k; }
+    return w;
+  }
 
   // ---- pixel access in planar bitmaps
   private rpBitmap(rp: number) { return this.r32(rp + Amiga.RP.BitMap); }
@@ -945,6 +1037,8 @@ export class Amiga implements Bus {
     const y = ((this.r16(rp + RP.cp_y) << 16) >> 16) - 6; // baseline 6
     const fg = this.mem[rp + RP.FgPen], bg = this.mem[rp + RP.BgPen];
     const mode = this.mem[rp + RP.DrawMode];
+    const font = this.r32(rp + RP.Font);
+    if (font && font !== this.fontStruct) { this.textDiskFont(rp, font, str, len, x, fg, bg, mode); return; }
     for (let i = 0; i < len; i++) {
       const ch = this.mem[str + i];
       for (let row = 0; row < 8; row++) {
@@ -960,6 +1054,32 @@ export class Amiga implements Bus {
     }
     this.w16(rp + RP.cp_x, x);
   }
+  private textDiskFont(rp: number, font: number, str: number, len: number, x: number, fg: number, bg: number, mode: number) {
+    const RP = Amiga.RP;
+    const h = this.r16(font + 20), base = this.r16(font + 26);
+    const y = ((this.r16(rp + RP.cp_y) << 16) >> 16) - base;
+    const data = this.r32(font + 34), mod = this.r16(font + 38);
+    const plotP = (px: number, py: number, on: boolean) => {
+      if (mode & 2) { if (on) { this.mem[rp + RP.DrawMode] = 2; this.plot(rp, px, py, 0); this.mem[rp + RP.DrawMode] = mode; } }
+      else if (on) this.plot(rp, px, py, (mode & 4) ? bg : fg);
+      else if (mode & 1) this.plot(rp, px, py, (mode & 4) ? fg : bg);
+    };
+    for (let i = 0; i < len; i++) {
+      const g = this.glyph(font, this.mem[str + i]);
+      const gx = x + g.k;
+      if (mode & 1) for (let row = 0; row < h; row++) for (let c = 0; c < g.adv; c++) plotP(x + c, y + row, false);
+      for (let row = 0; row < h; row++) {
+        const rowAddr = data + row * mod;
+        for (let c = 0; c < g.w; c++) {
+          const bit = g.off + c;
+          if ((this.mem[rowAddr + (bit >> 3)] << (bit & 7)) & 0x80) plotP(gx + c, y + row, true);
+        }
+      }
+      x += g.adv + g.k;
+    }
+    this.w16(rp + RP.cp_x, x);
+  }
+
   scrollRaster(rp: number, dx: number, dy: number, x0: number, y0: number, x1: number, y1: number) {
     const w = x1 - x0 + 1, h = y1 - y0 + 1;
     const buf = new Uint8Array(w * h);
@@ -1117,6 +1237,10 @@ export class Amiga implements Bus {
       if (m.audioPending.some(p => p.io === io)) { m.audioPending = m.audioPending.filter(p => p.io !== io); m.mem[io + 31] = 0xfe; m.ioDone.add(io); m.replyIO(io); }
       return 0;
     };
+    this.addLib("diskfont.library", 6, 0x30, {
+      30: (m) => m.openFont(m.cpu.a[0], true),     // OpenDiskFont
+      36: () => 0,                                 // AvailFonts: nothing to report
+    });
     this.addLib("audio.device", 8, 0x40, { 30: beginIO, 36: abortIO });
     this.addLib("narrator.device", 8, 0x40, { 30: beginIO, 36: abortIO });
     this.addLib("translator.library", 6, 0x30, {
@@ -1166,7 +1290,9 @@ export class Amiga implements Bus {
       54: () => {}, 60: () => {},                    // ClearMenuStrip, ClearPointer
       96: () => {},                                  // DisplayBeep
       102: () => 0,                                  // DoubleClick
-      132: (m) => m.cpu.a[0],                        // GetPrefs
+      132: (m) => { const c = m.cpu; m.mem.set(m.prefs.subarray(0, Math.min(c.d[0], 232)), c.a[0]); return c.a[0]; }, // GetPrefs
+      126: (m) => { const c = m.cpu; m.mem.set(m.prefs.subarray(0, Math.min(c.d[0], 232)), c.a[0]); return c.a[0]; }, // GetDefPrefs
+      324: (m) => { const c = m.cpu; m.prefs.set(m.mem.subarray(c.a[0], c.a[0] + Math.min(c.d[0], 232))); return c.a[0]; }, // SetPrefs
       150: (m) => {                                  // ModifyIDCMP(win, flags)
         const win = m.cpu.a[0];
         m.idcmp = m.cpu.d[0];
@@ -1306,8 +1432,8 @@ export class Amiga implements Bus {
       const c = this.palette[i];
       pal[i] = ((c >> 8) & 15) * 17 | (((c >> 4) & 15) * 17) << 8 | ((c & 15) * 17) << 16;
     }
-    const w = Math.min(bpr * 8, outW);
-    for (let y = 0; y < rows; y++) {
+    const w = Math.min(bpr * 8, outW, this.width);
+    for (let y = 0; y < rows && y < this.height; y++) {
       for (let x = 0; x < w; x++) {
         const off = y * bpr + (x >> 3), bit = 0x80 >> (x & 7);
         let c = 0;

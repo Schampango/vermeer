@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vermeer – Ariolasoft 1988</title>
-<meta name="claude:search" content="Das Amiga-Wirtschaftsspiel Vermeer von 1988 läuft hier im Browser: Man reist ab 1918 um die Welt, kauft Plantagen, handelt Waren und ersteigert Gemälde. Bedienung mit Maus und Tastatur im Original-Pixellook, Spielstände bleiben im Browser. Retro-Spiel, Emulation, Strategiespiel.">
+<title>{{TITLE}}</title>
+<meta name="claude:search" content="{{SEARCH}}">
 <style>
   :root {
     --bg: #15120e; --panel: #201b15; --line: #3a3127; --text: #e9e0d2; --muted: #a89a86;
@@ -52,8 +52,8 @@
 <body>
 <main>
   <header>
-    <h1>VERMEER</h1>
-    <span class="sub">Ariolasoft 1988 · von Ralf Glau · Amiga-Original im Browser</span>
+    <h1>{{H1}}</h1>
+    <span class="sub">{{SUB}}</span>
   </header>
 
   <div class="frame"><canvas id="screen" tabindex="0" aria-label="Spielbildschirm"></canvas></div>
@@ -70,12 +70,9 @@
     <section>
       <h2>Bedienung</h2>
       <ul>
-        <li>Alles läuft mit der <b>Maus</b>, wie am Amiga: auf Felder, Symbole und JA/NEIN klicken.</li>
-        <li>Namen und Beträge über die <b>Tastatur</b> eingeben, mit <kbd>Enter</kbd> bestätigen.</li>
-        <li>Spielstände („Abspeichern“ in der Übersicht) bleiben in diesem Browser erhalten und lassen sich herunterladen.</li>
-        <li><b>Schneller</b> lässt die Zeit im Spiel vierfach laufen.</li>
+        {{HELP}}
       </ul>
-      <p class="muted">Hier läuft der unveränderte Programmcode von 1988 auf einem nachgebauten 68000-Prozessor. Sprachausgabe und Töne fehlen noch.</p>
+      <p class="muted">Hier läuft der unveränderte Programmcode von 1988 auf einem nachgebauten 68000-Prozessor. Die Sprachausgabe fehlt noch.</p>
     </section>
     <section>
       <h2>Spielstände</h2>

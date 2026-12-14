@@ -85,3 +85,16 @@ Entwicklerteams, das Rechte am Spiel hält, hier veröffentlicht.
 **Achtung:** Eine im Umlauf befindliche Fassung („[v Butonic v3.00]“) ist mit dem
 Amiga-Virus Butonic infiziert. Sie ist hier bewusst nicht enthalten, nur die
 Spielstände daraus.
+
+## Hanse (Ariolasoft 1988)
+
+Das zweite Spiel von Ralf Glau (mit Thomas Heimen) ist ebenfalls kompiliertes
+AmigaBASIC und enthält **dieselbe BASIC-Laufzeit** wie Vermeer. Es läuft deshalb auf
+demselben Emulator, mit wenigen Ergänzungen (diskfont.library für die Schrift
+„hanse.dick“, Preferences, Low-Res-Bildschirm 328×242).
+
+- Disks: `original/hanse/adf/` (Original und zwei QUARTEX-Fassungen; der Crack ändert nur
+  den Text „ Taste “ in „QUARTEX“ – das Original hat keinen Kopierschutz im Programm)
+- Spielstände: `original/hanse/savegames/`
+- Auspacken: `python3 tools/extract_hanse.py`, Bauen: `cd web && GAME=hanse node build.mjs`
+- Spielbar: `spielen/hanse.html`

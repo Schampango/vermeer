@@ -40,6 +40,7 @@ m.trace = !!process.env.TRACE;
 m.onSave = (n, d) => { console.log(`GESPEICHERT ${n}: ${d.length} Byte, ${new TextDecoder("latin1").decode(d).split("\n").length - 1} Zeilen`); writeFileSync("build/save_" + n.replace(/\//g, "_"), d); };
 if (process.env.RING) { m.pcRing = new Uint32Array(4096); m.breakOnText = process.env.RING; }
 const cyclog: string[] = [];
+if (process.env.WR) { const [lo, hi] = process.env.WR.split("-").map(x => parseInt(x, 16)); const of = m.mem.fill.bind(m.mem); (m.mem as any).fill = (v: number, a = 0, b = m.mem.length) => { if (a < hi && b > lo) console.log(`[${m.frame}] fill ${a.toString(16)}-${b.toString(16)} pc=${m.cpu.lastPC.toString(16)} ${new Error().stack!.split("\n")[2]}`); return of(v, a, b); }; const os = m.mem.set.bind(m.mem); (m.mem as any).set = (arr: ArrayLike<number>, a = 0) => { if (a < hi && a + arr.length > lo) console.log(`[${m.frame}] set ${a.toString(16)}+${arr.length.toString(16)} pc=${m.cpu.lastPC.toString(16)} ${new Error().stack!.split("\n")[2]}`); return os(arr, a); }; }
 if (process.env.CIALOG) { m.ciaLog = new Map(); process.on('exit', () => console.log([...m.ciaLog!].map(([k, v]) => k.toString(16) + ':' + v).join(' '))); }
 process.on('exit', () => { if (process.env.CYCLOG) require('fs').writeFileSync('build/cyc.txt', cyclog.join('\n')); });
 if (process.env.WR) { const [lo, hi] = process.env.WR.split('-').map(x => parseInt(x, 16)); m.wlo = lo; m.whi = hi; }
@@ -47,7 +48,7 @@ if (process.env.CODE) { m.pcRing = new Uint32Array(4096); const [lo, hi] = proce
 if (process.env.BREAK) { m.pcRing = new Uint32Array(4096); m.breakPC = parseInt(process.env.BREAK, 16); }
 loadDir(m, diskDir);
 if (process.env.PRELOAD) { const [path, name] = process.env.PRELOAD.split(":"); m.files.set(name, new Uint8Array(readFileSync(path))); }
-m.boot("vermeer");
+m.boot(process.env.PROG ?? "vermeer");
 
 const frames = Number(process.argv[2] ?? 300);
 // script: "frame:action" e.g. "100:click:320,100;150:key:13"
@@ -85,7 +86,7 @@ try {
       console.log("   a2", a2.toString(16), "fbe", v(0xfbe), "fb8", v(0xfb8), "fba", v(0xfba), "fbc", v(0xfbc), "fa8", v(0xfa8), "fb0", v(0xfb0), "fac", v(0xfac), "fb4", v(0xfb4));
       console.log(f, "113a", r(0x113a, 2), "115a", r(0x115a, 1), "1158", r(0x1158, 1), "1136", r(0x1136, 4).toString(16), "112e", r(0x112e, 4).toString(16), "1154", r(0x1154, 4).toString(16), "win", m.window.toString(16));
     }
-    if (shotAt.has(f) || evs?.some(e => e.x === -1)) { m.render(rgba, 640); png(`${outDir}/f${f}.png`, 640, m.height, rgba); }
+    if (shotAt.has(f) || evs?.some(e => e.x === -1)) { m.render(rgba, m.width); png(`${outDir}/f${f}.png`, m.width, m.height, rgba); }
   }
 } catch (e) {
   if (e instanceof CPUError) console.log(`CPU-Fehler bei PC=$${e.pc.toString(16)}: ${e.message}`);
@@ -100,8 +101,8 @@ if (m.pcRing) {
   for (let k = 0; k < 4096; k++) out.push(m.pcRing[(m.ringPos + k) & 4095].toString(16));
   writeFileSync("build/ring.txt", out.join("\n"));
 }
-m.render(rgba, 640);
-png(`${outDir}/last.png`, 640, m.height, rgba);
+m.render(rgba, m.width);
+png(`${outDir}/last.png`, m.width, m.height, rgba);
 console.log("D:", [...m.cpu.d].map(v => v.toString(16)).join(" "));
 console.log("A:", [...m.cpu.a].map(v => v.toString(16)).join(" "));
 console.log(`${(totalInstr / 1e6).toFixed(1)} Mio. Befehle in ${Date.now() - t0} ms = ${(totalInstr / (Date.now() - t0) / 1000).toFixed(1)} Mio./s`);

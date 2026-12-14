@@ -3,7 +3,9 @@ python3 test/browser.py "wait:3;click:320,190;wait:2;shot:a" """
 import sys, time
 from playwright.sync_api import sync_playwright
 steps = sys.argv[1] if len(sys.argv) > 1 else "wait:3;shot:start"
-url = "file:///home/claude/vermeer/web/dist/index.html"
+import os
+url = "file:///home/claude/vermeer/web/dist/" + os.environ.get("PAGE", "index.html")
+SW, SH = map(float, os.environ.get("NATIVE", "640,204").split(","))
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(viewport={"width": 1100, "height": 900})
@@ -13,7 +15,7 @@ with sync_playwright() as p:
     pg.goto(url)
     box = pg.locator("#screen").bounding_box()
     def at(x, y):
-        return box["x"] + x / 640 * box["width"], box["y"] + y / 204 * box["height"]
+        return box["x"] + x / SW * box["width"], box["y"] + y / SH * box["height"]
     for st in steps.split(";"):
         if not st: continue
         kind, _, arg = st.partition(":")
