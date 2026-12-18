@@ -34,15 +34,19 @@ aus dem Maschinencode zurückgewonnen.
 Der unveränderte Originalcode läuft in `web/` auf einem nachgebauten
 68000-Prozessor mit einer kleinen AmigaOS-Nachbildung (exec, dos, graphics,
 intuition, console.device) – ohne Kickstart-ROM. Ergebnis ist eine einzige
-HTML-Datei: [`spielen/index.html`](spielen/index.html) herunterladen und im
-Browser öffnen.
+HTML-Datei: [`spielen/vermeer/index.html`](spielen/vermeer/index.html) herunterladen und im
+Browser öffnen. Online: <https://vermeer.worstit.de> (Einrichtung des Webservers:
+[deploy/README.md](deploy/README.md)).
 
 - [x] Titelbild, Spielstart, Namenseingabe, Hauptbildschirm, Reisen getestet
 - [x] Maus, Tastatur (deutsche Belegung), Spielstände im Browser, Import/Export
-- [ ] Ton und Sprachausgabe (audio.device / narrator.device fehlen noch)
+- [x] Ton (audio.device über WebAudio)
+- [ ] Sprachausgabe (narrator.device)
 - [ ] Alle Spielbereiche durchgetestet (Bank, Markt, Plantagen, Auktion, Galerie)
 
-Selbst bauen: `cd web && npm install && npm run build` (vorher `python3 tools/extract.py`).
+Selbst bauen: `cd web && npm install && npm run build` (vorher `python3 tools/extract.py`
+und `python3 tools/extract_hanse.py`). Ergebnis: `web/dist/vermeer/index.html` und
+`web/dist/hanse/index.html`.
 
 Details zu allen Befunden: [docs/analyse.md](docs/analyse.md)
 
@@ -57,7 +61,8 @@ Details zu allen Befunden: [docs/analyse.md](docs/analyse.md)
 | `tools/` | Python-Werkzeuge zum Auspacken und Analysieren |
 | `docs/` | Analyse und Dokumentation |
 | `web/` | die Web-App: 68000-Emulator (`src/m68k.ts`), AmigaOS-Nachbildung (`src/amiga.ts`), Oberfläche (`src/main.ts`) |
-| `spielen/` | fertige Web-Version als einzelne HTML-Datei |
+| `spielen/` | fertige Web-Versionen, je Spiel ein Ordner mit einer einzigen `index.html` |
+| `deploy/` | Apache-Konfiguration und Deploy-Skript für vermeer.worstit.de und hanse.worstit.de |
 | `build/` | lokal erzeugte Dateien, nicht im Repository |
 
 ## Werkzeuge benutzen
@@ -97,4 +102,4 @@ demselben Emulator, mit wenigen Ergänzungen (diskfont.library für die Schrift
   den Text „ Taste “ in „QUARTEX“ – das Original hat keinen Kopierschutz im Programm)
 - Spielstände: `original/hanse/savegames/`
 - Auspacken: `python3 tools/extract_hanse.py`, Bauen: `cd web && GAME=hanse node build.mjs`
-- Spielbar: `spielen/hanse.html`
+- Spielbar: `spielen/hanse/index.html`, online: <https://hanse.worstit.de>

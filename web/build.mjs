@@ -1,6 +1,6 @@
-// Build: embeds the disk files and produces a single dist/index.html.
+// Build: embeds the disk files and produces one HTML file per game: dist/<spiel>/index.html.
 import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, dirname } from "node:path";
 import { build } from "esbuild";
 
 // One build per game: GAME=vermeer (default) or GAME=hanse.
@@ -8,7 +8,7 @@ const GAMES = {
   vermeer: {
     disk: "../build/extracted/disk",
     saves: "../original/savegames",
-    out: "dist/index.html",
+    out: "dist/vermeer/index.html",
     exe: "vermeer",
     // only what the game needs
     keep: (p) => /^(vermeer|daten\.vam|v\.a|b\/.*\.bmap|v\.his\/[a-n]|v\.pic\/(bilder\.put|karte|vico|vicor|v_put|v_titel))$/.test(p),
@@ -24,7 +24,7 @@ const GAMES = {
   hanse: {
     disk: "../build/hanse/disk",
     saves: "../original/hanse/savegames",
-    out: "dist/hanse.html",
+    out: "dist/hanse/index.html",
     exe: "hanse",
     keep: (p) => !/^(c|l|s|libs|devs\/keymaps)\/|\.info$/.test(p),
     text: {
@@ -67,6 +67,6 @@ const js = r.outputFiles[0].text;
 let html = readFileSync("index.template.html", "utf8");
 for (const [k, v] of Object.entries(game.text)) html = html.replaceAll(`{{${k}}}`, v);
 html = html.replace("/*SCRIPT*/", () => js.replace(/<\/script/gi, "<\\/script"));
-mkdirSync("dist", { recursive: true });
+mkdirSync(dirname(game.out), { recursive: true });
 writeFileSync(game.out, html);
 console.log(`${game.out}: ${(html.length / 1024).toFixed(0)} KB`);

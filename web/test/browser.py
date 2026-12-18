@@ -4,7 +4,7 @@ import sys, time
 from playwright.sync_api import sync_playwright
 steps = sys.argv[1] if len(sys.argv) > 1 else "wait:3;shot:start"
 import os
-url = "file:///home/claude/vermeer/web/dist/" + os.environ.get("PAGE", "index.html")
+url = "file:///home/claude/vermeer/web/dist/" + os.environ.get("PAGE", "vermeer/index.html")
 SW, SH = map(float, os.environ.get("NATIVE", "640,204").split(","))
 with sync_playwright() as p:
     b = p.chromium.launch()
